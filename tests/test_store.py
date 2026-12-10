@@ -1099,3 +1099,27 @@ def test_update_reruns_an_incomplete_install_even_on_unchanged_commit(tmp_path, 
     )
     update("demo")  # no UpToDate: the last lifecycle run never completed
     assert installations()["demo"]["revision"] == "same-sha"
+
+
+def shared(owner, name):
+    return Manifest(name=name, description=name, repo=f"{owner}/{name}")
+
+
+def test_catalog_get_resolves_owner_slash_name():
+    catalog = Catalog("me", [shared("org", "anvil"), shared("me", "notes")], "now")
+    assert catalog.get("Org/Anvil").repo == "org/anvil"
+    assert catalog.get("anvil").repo == "org/anvil"
+    with pytest.raises(KeyError):
+        catalog.get("other/anvil")
+
+
+def test_catalog_get_prefers_own_repo_on_name_clash():
+    catalog = Catalog("me", [shared("friend", "notes"), shared("me", "notes")], "now")
+    assert catalog.get("notes").repo == "me/notes"
+    assert catalog.get("friend/notes").repo == "friend/notes"
+
+
+def test_catalog_get_refuses_ambiguous_shared_names():
+    catalog = Catalog("me", [shared("a", "notes"), shared("b", "notes")], "now")
+    with pytest.raises(RuntimeError, match="ambiguous; use one of: a/notes, b/notes"):
+        catalog.get("notes")

@@ -9,11 +9,17 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from .manifest import Manifest, ManifestError
+from .manifest import NAME_PATTERN, Manifest, ManifestError
 
 
 class GitHubError(RuntimeError):
     pass
+
+
+# GitHub cannot list "repositories I have committed to"; these three affiliations
+# are the closest listable set: owned, invited as a collaborator, and every repo
+# of an organization the user belongs to.
+SHARED_AFFILIATION = "owner,collaborator,organization_member"
 
 
 def github_token() -> str | None:
@@ -59,10 +65,17 @@ class GitHubClient:
         assert isinstance(data, dict)
         return str(data["login"])
 
-    def repositories(self, owner: str) -> list[dict]:
+    def repositories(self, owner: str, include_shared: bool = False) -> list[dict]:
+        """Non-archived repositories of `owner`.
+
+        include_shared only applies when the token belongs to `owner`: it adds
+        repositories the user collaborates on or reaches through an organization.
+        For any other owner only the public repositories are visible anyway.
+        """
         repos: list[dict] = []
         if self.token and owner.casefold() == self.current_user().casefold():
-            path = "/user/repos?affiliation=owner&per_page=100&sort=updated"
+            affiliation = SHARED_AFFILIATION if include_shared else "owner"
+            path = f"/user/repos?affiliation={affiliation}&per_page=100&sort=updated"
         else:
             quoted = urllib.parse.quote(owner)
             path = f"/users/{quoted}/repos?per_page=100&sort=updated"
@@ -90,10 +103,19 @@ class GitHubClient:
         raw = base64.b64decode(str(data["content"])).decode("utf-8")
         return Manifest.from_text(raw, full_name)
 
-    def discover(self, owner: str) -> tuple[list[Manifest], list[str]]:
-        repos = self.repositories(owner)
+    def discover(
+        self, owner: str, include_shared: bool = False
+    ) -> tuple[list[Manifest], list[str]]:
         manifests: list[Manifest] = []
         warnings: list[str] = []
+        repos = []
+        for repo in self.repositories(owner, include_shared=include_shared):
+            # e.g. an organization's ".github" profile repo: a catalog entry with such
+            # a name fails validation when the catalog is loaded, breaking every command.
+            if NAME_PATTERN.fullmatch(str(repo.get("name", ""))):
+                repos.append(repo)
+            else:
+                warnings.append(f"{repo['full_name']}: skipped, not a valid tool name")
         with ThreadPoolExecutor(max_workers=min(12, max(1, len(repos)))) as pool:
             futures = {pool.submit(self.manifest, repo["full_name"]): repo for repo in repos}
             for future in as_completed(futures):

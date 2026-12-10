@@ -419,3 +419,19 @@ def test_update_reports_up_to_date_and_exits_zero(monkeypatch, capsys):
     monkeypatch.setattr("ownbox.cli.update", fake_update)
     assert main(["update", "demo", "--yes"]) == 0
     assert "already up to date at abcdef1" in capsys.readouterr().out
+
+
+def test_print_tools_labels_shared_repos_with_owner(capsys):
+    from ownbox.cli import print_tools
+    from ownbox.manifest import Manifest
+
+    print_tools(
+        [
+            Manifest(name="notes", description="mine", repo="me/notes"),
+            Manifest(name="anvil", description="theirs", repo="org/anvil"),
+        ],
+        owner="me",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("notes ")
+    assert lines[1].startswith("org/anvil ")

@@ -14,7 +14,7 @@ import yaml
 from . import __version__
 from .github import GitHubClient, GitHubError
 from .manifest import Manifest, ManifestError, current_platform
-from .settings import SETTINGS, all_settings, set_setting
+from .settings import SETTINGS, all_settings, get_setting, save_config, set_setting
 from .store import (
     Catalog,
     UpToDate,
@@ -62,9 +62,9 @@ def owner_from_config() -> str | None:
 
 
 def save_owner(owner: str) -> None:
-    path = config_home() / "config.yaml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump({"owner": owner}, sort_keys=False), encoding="utf-8")
+    # Merge rather than overwrite: config.yaml also holds the settings, and a plain
+    # write here erased them on every sync.
+    save_config({"owner": owner})
 
 
 def get_catalog(refresh: bool = False, owner: str | None = None) -> Catalog:
@@ -73,7 +73,9 @@ def get_catalog(refresh: bool = False, owner: str | None = None) -> Catalog:
         return catalog
     client = GitHubClient()
     resolved_owner = owner or owner_from_config() or client.current_user()
-    tools, warnings = client.discover(resolved_owner)
+    tools, warnings = client.discover(
+        resolved_owner, include_shared=bool(get_setting("shared-repos"))
+    )
     catalog = new_catalog(resolved_owner, tools)
     catalog.save()
     save_owner(resolved_owner)
@@ -82,14 +84,22 @@ def get_catalog(refresh: bool = False, owner: str | None = None) -> Catalog:
     return catalog
 
 
-def print_tools(tools: list[Manifest]) -> None:
+def print_tools(tools: list[Manifest], owner: str | None = None) -> None:
+    """Own tools show their bare name; shared ones show OWNER/NAME, which is also
+    what to type when two owners use the same name."""
     if not tools:
         print("No matching tools found.")
         return
-    width = min(28, max(len(tool.name) for tool in tools))
+
+    def label(tool: Manifest) -> str:
+        if owner and tool.repo and tool.repo.split("/", 1)[0].casefold() != owner.casefold():
+            return tool.repo
+        return tool.name
+
+    width = min(28, max(len(label(tool)) for tool in tools))
     for tool in tools:
         tags = f"  [{', '.join(tool.tags)}]" if tool.tags else ""
-        print(f"{tool.name:<{width}}  {tool.description}{tags}")
+        print(f"{label(tool):<{width}}  {tool.description}{tags}")
 
 
 def confirm_commands(name: str, action: str, commands: tuple[str, ...], assume_yes: bool) -> bool:
@@ -338,7 +348,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Synced {len(catalog.tools)} tools from {catalog.owner}.")
         elif args.command == "search":
             catalog = get_catalog(refresh=args.refresh)
-            print_tools(catalog.find(" ".join(args.query)) if args.query else catalog.tools)
+            print_tools(
+                catalog.find(" ".join(args.query)) if args.query else catalog.tools,
+                owner=catalog.owner,
+            )
         elif args.command == "info":
             tool = get_catalog().get(args.name)
             print(f"{tool.name} — {tool.description}\nRepository: https://github.com/{tool.repo}")

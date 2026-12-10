@@ -394,7 +394,7 @@ def test_discover_returns_manifests_and_warnings_for_mixed_repos():
             "html_url": "https://github.com/o/broken",
         },
     ]
-    client.repositories = lambda owner: repos
+    client.repositories = lambda owner, **_: repos
 
     def fake_manifest(full_name):
         if full_name == "o/has-manifest":
@@ -424,7 +424,7 @@ def test_discover_sorts_manifests_by_name_casefold():
         {"name": "apple", "full_name": "o/apple", "topics": [], "language": None},
         {"name": "Mango", "full_name": "o/Mango", "topics": [], "language": None},
     ]
-    client.repositories = lambda owner: repos
+    client.repositories = lambda owner, **_: repos
     client.manifest = lambda full_name: None
 
     manifests, warnings = client.discover("o")
@@ -435,7 +435,7 @@ def test_discover_sorts_manifests_by_name_casefold():
 
 def test_discover_returns_empty_results_when_owner_has_no_repos():
     client = GitHubClient(token=None)
-    client.repositories = lambda owner: []
+    client.repositories = lambda owner, **_: []
     manifests, warnings = client.discover("o")
     assert manifests == []
     assert warnings == []
@@ -444,9 +444,67 @@ def test_discover_returns_empty_results_when_owner_has_no_repos():
 def test_discover_uses_default_description_when_repo_has_none():
     client = GitHubClient(token=None)
     repos = [{"name": "bare", "full_name": "o/bare", "topics": [], "language": None}]
-    client.repositories = lambda owner: repos
+    client.repositories = lambda owner, **_: repos
     client.manifest = lambda full_name: None
 
     manifests, _warnings = client.discover("o")
 
     assert manifests[0].description == "GitHub repository o/bare"
+
+
+def test_repositories_includes_shared_affiliations_when_asked(monkeypatch):
+    client = GitHubClient(token="tok")
+    monkeypatch.setattr(client, "current_user", lambda: "octocat")
+    seen_paths = []
+
+    def fake_get(path):
+        seen_paths.append(path)
+        return []
+
+    monkeypatch.setattr(client, "_get", fake_get)
+    client.repositories("octocat", include_shared=True)
+    assert seen_paths == [
+        (
+            "/user/repos?affiliation=owner,collaborator,organization_member"
+            "&per_page=100&sort=updated&page=1"
+        )
+    ]
+
+
+def test_repositories_ignores_shared_for_other_owners(monkeypatch):
+    client = GitHubClient(token="tok")
+    monkeypatch.setattr(client, "current_user", lambda: "octocat")
+    seen_paths = []
+
+    def fake_get(path):
+        seen_paths.append(path)
+        return []
+
+    monkeypatch.setattr(client, "_get", fake_get)
+    client.repositories("someone-else", include_shared=True)
+    assert seen_paths == ["/users/someone-else/repos?per_page=100&sort=updated&page=1"]
+
+
+def test_discover_passes_include_shared_through():
+    client = GitHubClient(token="tok")
+    seen = []
+
+    def fake_repositories(owner, include_shared=False):
+        seen.append((owner, include_shared))
+        return []
+
+    client.repositories = fake_repositories
+    client.discover("me", include_shared=True)
+    assert seen == [("me", True)]
+
+
+def test_discover_skips_repos_whose_name_is_not_a_tool_name():
+    client = GitHubClient(token="tok")
+    client.repositories = lambda owner, **_: [
+        {"name": ".github", "full_name": "org/.github"},
+        {"name": "notes", "full_name": "me/notes"},
+    ]
+    client.manifest = lambda full_name: None
+    manifests, warnings = client.discover("me")
+    assert [item.repo for item in manifests] == ["me/notes"]
+    assert warnings == ["org/.github: skipped, not a valid tool name"]

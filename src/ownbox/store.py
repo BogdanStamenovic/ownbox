@@ -108,8 +108,28 @@ class Catalog:
 
         return sorted((tool for tool in self.tools if score(tool)[0] < 0), key=score)
 
+    def is_own(self, tool: Manifest) -> bool:
+        return tool.repo.split("/", 1)[0].casefold() == self.owner.casefold()
+
     def get(self, name: str) -> Manifest:
-        matches = [tool for tool in self.tools if tool.name.casefold() == name.casefold()]
+        """Look a tool up by name, or by OWNER/NAME.
+
+        With shared repositories in the catalog two owners can use the same name.
+        A bare name then resolves to the catalog owner's own repository; if none
+        of the matches is the owner's, the name is ambiguous and the error lists
+        the OWNER/NAME forms to use instead.
+        """
+        key = name.casefold()
+        if "/" in key:
+            matches = [tool for tool in self.tools if tool.repo.casefold() == key]
+        else:
+            matches = [tool for tool in self.tools if tool.name.casefold() == key]
+            if len(matches) > 1:
+                own = [tool for tool in matches if self.is_own(tool)]
+                if len(own) != 1:
+                    choices = ", ".join(sorted(tool.repo for tool in matches))
+                    raise RuntimeError(f"{name!r} is ambiguous; use one of: {choices}")
+                matches = own
         if not matches:
             raise KeyError(name)
         return matches[0]

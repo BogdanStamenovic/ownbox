@@ -65,6 +65,15 @@ ownbox rollback printcam 2
 The first sync defaults to the GitHub account authenticated by `gh`. To use an organization
 or another public account, run `ownbox sync --owner NAME`.
 
+For your own account, sync also lists repositories you are a collaborator on and every
+repository of the organizations you belong to (the `shared-repos` setting, on by default).
+GitHub has no listing of "repositories I have committed to", so this is the closest set it
+can enumerate. Shared tools appear as `OWNER/NAME` in `search`. When two owners use the same
+name, a bare name means your own repository; use `OWNER/NAME` for the other. If none of the
+clashing repositories is yours, a bare name is refused as ambiguous. Repositories whose name
+cannot be a tool name (for example an organization's `.github` profile repository) are skipped
+with a warning.
+
 ## Add a project
 
 Run `ownbox init` in a repository. The entry command is required because it receives everything
@@ -265,6 +274,7 @@ ownbox set keep-history 10       # keep 10 prior revisions per tool
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `keep-history` | `5` | How many prior revisions per tool stay available to `ownbox rollback`. `0` disables history. |
+| `shared-repos` | `true` | Sync also lists repositories you collaborate on or reach through an organization. `false` lists only repositories you own. Takes effect on the next `ownbox sync`. |
 
 Settings are stored alongside the catalog owner in `config.yaml` in the config directory
 described below. `keep-history` caps how many revisions Ownbox *remembers* as rollback

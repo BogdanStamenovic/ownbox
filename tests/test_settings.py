@@ -60,7 +60,7 @@ def test_settings_round_trip(tmp_path, monkeypatch):
     assert set_setting("keep-history", "9") == 9
     assert get_setting("keep-history") == 9
     assert keep_history() == 9
-    assert all_settings() == {"keep-history": 9}
+    assert all_settings() == {"keep-history": 9, "shared-repos": True}
 
 
 def test_get_setting_unknown_key_names_valid_keys(tmp_path, monkeypatch):
@@ -109,3 +109,26 @@ def test_get_setting_rejects_invalid_hand_edited_value(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError, match="invalid 'keep-history'"):
         keep_history()
+
+
+def test_shared_repos_defaults_on_and_parses_booleans(tmp_path, monkeypatch):
+    monkeypatch.setattr("ownbox.settings.current_platform", lambda: "linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert get_setting("shared-repos") is True
+    assert set_setting("shared-repos", "off") is False
+    assert get_setting("shared-repos") is False
+    assert set_setting("shared-repos", "YES") is True
+    with pytest.raises(RuntimeError, match="expected true or false"):
+        set_setting("shared-repos", "maybe")
+
+
+def test_save_owner_keeps_settings(tmp_path, monkeypatch):
+    """Regression: save_owner used to overwrite config.yaml with only the owner,
+    so every 'ownbox sync' erased the settings."""
+    from ownbox.cli import save_owner
+
+    monkeypatch.setattr("ownbox.settings.current_platform", lambda: "linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    save_config({"keep-history": 3, "shared-repos": False})
+    save_owner("someone")
+    assert load_config() == {"keep-history": 3, "shared-repos": False, "owner": "someone"}

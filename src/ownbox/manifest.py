@@ -9,6 +9,8 @@ from typing import Any
 
 import yaml
 
+NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
 
 class ManifestError(ValueError):
     pass
@@ -131,7 +133,7 @@ class Manifest:
             raise ManifestError(f"unsupported schema {schema!r}; expected 1")
         name = data.get("name")
         description = data.get("description")
-        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+        if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name):
             raise ManifestError("name must contain only letters, numbers, '.', '_' and '-'")
         if not isinstance(description, str) or not description.strip():
             raise ManifestError("description is required")

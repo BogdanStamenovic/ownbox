@@ -81,6 +81,19 @@ def _parse_keep_history(raw: str) -> int:
     return value
 
 
+_TRUE = {"true", "yes", "on", "1"}
+_FALSE = {"false", "no", "off", "0"}
+
+
+def _parse_bool(raw: str) -> bool:
+    value = raw.strip().casefold()
+    if value in _TRUE:
+        return True
+    if value in _FALSE:
+        return False
+    raise RuntimeError(f"expected true or false, got {raw!r}")
+
+
 @dataclass(frozen=True)
 class SettingSpec:
     parse: Callable[[str], Any]
@@ -95,6 +108,11 @@ SETTINGS: dict[str, SettingSpec] = {
         parse=_parse_keep_history,
         default=DEFAULT_KEEP_HISTORY,
         help="Number of prior revisions kept per tool for 'ownbox rollback' (0 disables history).",
+    ),
+    "shared-repos": SettingSpec(
+        parse=_parse_bool,
+        default=True,
+        help="Sync also lists repos you collaborate on or reach through an organization.",
     ),
 }
 
