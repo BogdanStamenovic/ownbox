@@ -1,0 +1,15 @@
+# Used by .github/workflows/ci.yml: one dependency the runners do not ship, so
+# `ownbox deps --install` has to really install it through the package manager.
+schema: 1
+name: deps-fixture
+description: CI fixture for system dependency installation.
+command: xh
+dependencies:
+  - git
+  - name: xh
+    packages:
+      apt: [xh]
+      brew: [xh]
+      winget: [ducaale.xh]
+      scoop: [xh]
+      choco: [xh]

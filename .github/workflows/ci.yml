@@ -42,3 +42,92 @@ jobs:
           cache: pip
       - run: python -m pip install -e ".[dev]"
       - run: pytest --cov=ownbox --cov-report=term-missing
+
+  # The installers run for real here: macOS and Windows cannot be exercised on
+  # the Linux box Ownbox is developed on, and mocks would only test the mocks.
+  installer-posix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      OWNBOX_SOURCE: ${{ github.workspace }}
+      OWNBOX_REF: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Make the branch exist locally for the installer to clone
+        run: git branch -f "$OWNBOX_REF" HEAD || true
+      - run: shellcheck install.sh
+        if: runner.os == 'Linux'
+      - name: Dry run changes nothing
+        run: |
+          sh install.sh --dry-run
+          test ! -e "$HOME/.local/share/ownbox/tools/ownbox"
+      - name: Install
+        run: sh install.sh
+      - name: A fresh login shell finds ownbox
+        run: |
+          env -i HOME="$HOME" PATH=/usr/bin:/bin bash -lc 'command -v ownbox && ownbox --version'
+          env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -ic 'command -v ownbox' || true
+      - name: Doctor, list, deps
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          ownbox doctor || true
+          ownbox list
+          ownbox deps ci/deps-fixture.yaml
+          ownbox deps ci/deps-fixture.yaml --install --yes
+          command -v xh
+      - name: Rerun is an in-place upgrade
+        run: |
+          sh install.sh
+          test "$(grep -c 'added by ownbox' "$HOME/.profile")" = 1
+      - name: Self-update
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          ownbox self-update --yes
+
+  installer-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # Windows PowerShell 5.1: the oldest shell a stock machine runs `irm | iex` in.
+        shell: powershell
+    env:
+      OWNBOX_SOURCE: ${{ github.workspace }}
+      OWNBOX_REF: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Make the branch exist locally for the installer to clone
+        run: git branch -f $env:OWNBOX_REF HEAD; exit 0
+      - name: Dry run changes nothing
+        run: |
+          $env:OWNBOX_DRY_RUN = '1'
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          if (Test-Path "$env:LOCALAPPDATA\ownbox\tools\ownbox") { throw 'dry run created the checkout' }
+      - name: Install the way users do (piped into iex)
+        run: Get-Content -Raw install.ps1 | Invoke-Expression
+      - name: The user PATH now holds the launcher directory
+        run: |
+          $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($user -notlike "*$env:LOCALAPPDATA\ownbox\bin*") { throw "not on user PATH: $user" }
+      - name: A fresh process finds ownbox
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          ownbox --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ownbox doctor
+          ownbox list
+          ownbox deps ci/deps-fixture.yaml
+          ownbox deps ci/deps-fixture.yaml --install --yes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Rerun is an in-place upgrade, then self-update
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          ownbox self-update --yes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
