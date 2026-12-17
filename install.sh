@@ -143,7 +143,14 @@ pm_install() {
             as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
             ;;
         dnf) as_root dnf install -y "$@" ;;
-        pacman) as_root pacman -S --needed --noconfirm "$@" ;;
+        pacman)
+            # A fresh system (or container) has no sync database yet. Syncing it then is
+            # safe; syncing an existing one without upgrading would be a partial upgrade.
+            if ! ls /var/lib/pacman/sync/*.db >/dev/null 2>&1; then
+                as_root pacman -Sy --noconfirm
+            fi
+            as_root pacman -S --needed --noconfirm "$@"
+            ;;
         zypper) as_root zypper --non-interactive install "$@" ;;
         apk) as_root apk add "$@" ;;
         brew) run "$BREW" install "$@" ;;

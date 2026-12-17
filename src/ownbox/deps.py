@@ -82,6 +82,8 @@ SEARCH_ORDER = {
     "windows": ("winget", "scoop", "choco"),
 }
 
+PACMAN_SYNC_DIR = Path("/var/lib/pacman/sync")
+
 # Homebrew is not on PATH in a shell that predates its installation.
 BREW_LOCATIONS = (
     "/opt/homebrew/bin/brew",
@@ -332,6 +334,10 @@ def plan(dependencies: tuple[Dependency, ...]) -> Plan:
     env = dict(manager.env)
     if manager.refresh:
         result.steps.append(([*prefix, *manager.refresh], env))
+    elif manager.name == "pacman" and not any(PACMAN_SYNC_DIR.glob("*.db")):
+        # Only a missing database is synced: syncing an existing one without
+        # upgrading is a partial upgrade, which Arch does not support.
+        result.steps.append(([*prefix, "pacman", "-Sy", "--noconfirm"], env))
     if manager.one_per_call:
         for name in packages:
             result.steps.append(([*prefix, *manager.install, name], env))

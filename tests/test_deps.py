@@ -92,7 +92,9 @@ def test_missing_packages_install_in_one_apt_call_with_sudo(linux, monkeypatch):
     assert result.steps[-1][1] == {"DEBIAN_FRONTEND": "noninteractive"}
 
 
-def test_root_needs_no_sudo(linux, monkeypatch):
+def test_root_needs_no_sudo(linux, monkeypatch, tmp_path):
+    (tmp_path / "core.db").touch()
+    monkeypatch.setattr("ownbox.deps.PACMAN_SYNC_DIR", tmp_path)
     monkeypatch.setattr("ownbox.deps.shutil.which", fake_which({"pacman"}))
     monkeypatch.setattr("ownbox.deps.os.geteuid", lambda: 0, raising=False)
     result = deps.plan((Dependency("gh"),))
@@ -364,3 +366,13 @@ def test_installing_ownbox_from_catalog_uses_the_self_launcher(tmp_path, monkeyp
     manifest = Manifest.from_path(Path(__file__).resolve().parent.parent / "ownbox.yaml", "x/o")
     launchers = create_launchers(manifest, tmp_path / "co")
     assert "-m ownbox" in Path(launchers["ownbox"]).read_text()
+
+
+def test_pacman_syncs_only_a_missing_database(linux, monkeypatch, tmp_path):
+    monkeypatch.setattr("ownbox.deps.PACMAN_SYNC_DIR", tmp_path)
+    monkeypatch.setattr("ownbox.deps.shutil.which", fake_which({"pacman"}))
+    monkeypatch.setattr("ownbox.deps.os.geteuid", lambda: 0, raising=False)
+    assert deps.plan((Dependency("jq"),)).display == (
+        "pacman -Sy --noconfirm",
+        "pacman -S --needed --noconfirm jq",
+    )
