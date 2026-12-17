@@ -93,7 +93,9 @@ def normalize_skills(raw: Any) -> tuple[str, ...]:
         if not cleaned:
             raise ManifestError("skill paths must be non-empty")
         path = Path(cleaned)
-        if path.is_absolute() or ".." in path.parts:
+        # path.anchor, not is_absolute(): on Windows "/abs" is drive-relative, so
+        # is_absolute() is False although the path escapes the checkout.
+        if path.anchor or ".." in path.parts:
             raise ManifestError(
                 f"skill path must be relative to the checkout and stay inside it: {item!r}"
             )

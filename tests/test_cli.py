@@ -1,3 +1,5 @@
+import shlex
+import subprocess
 from pathlib import Path
 
 from ownbox.cli import dispatch_tool, main
@@ -73,7 +75,7 @@ def test_tool_arguments_pass_through_to_entry_command(tmp_path, monkeypatch):
 
     monkeypatch.setattr("ownbox.cli.subprocess.run", fake_run)
     assert dispatch_tool("demo", ["render", "two words", "--fast"]) == 0
-    assert calls[0][0] == f"{checkout}/bin/demo render 'two words' --fast"
+    assert calls[0][0] == f"{shlex.quote(str(checkout / 'bin/demo'))} render 'two words' --fast"
     assert calls[0][1]["cwd"] == caller
     assert calls[0][1]["env"]["OWNBOX_TOOL_DIR"] == str(checkout)
 
@@ -134,7 +136,7 @@ def test_named_launcher_uses_its_own_entry_command(tmp_path, monkeypatch):
     )
 
     assert dispatch_tool("helper", ["two words"]) == 0
-    assert calls[0][0] == f"{tmp_path}/bin/helper 'two words'"
+    assert calls[0][0] == f"{shlex.quote(str(tmp_path / 'bin/helper'))} 'two words'"
 
 
 def test_windows_tool_arguments_use_windows_quoting(tmp_path, monkeypatch):
@@ -157,7 +159,8 @@ def test_windows_tool_arguments_use_windows_quoting(tmp_path, monkeypatch):
     )
 
     assert dispatch_tool("demo", ["render", "two words", "--fast"]) == 0
-    assert calls[0][0] == f'{tmp_path}/bin\\demo.exe render "two words" --fast'
+    exe = subprocess.list2cmdline([str(tmp_path / "bin\\demo.exe")])
+    assert calls[0][0] == f'{exe} render "two words" --fast'
 
 
 def test_uninstall_command_keeps_files_when_requested(tmp_path, monkeypatch, capsys):
@@ -221,8 +224,8 @@ def test_update_all_happy_path(monkeypatch, capsys):
     assert main(["update-all", "--yes"]) == 0
     assert calls == ["a", "b"]
     out = capsys.readouterr().out
-    assert "a: updated at /p/a" in out
-    assert "b: updated at /p/b" in out
+    assert f"a: updated at {Path('/p/a')}" in out
+    assert f"b: updated at {Path('/p/b')}" in out
     assert "update-all: 2 updated, 0 unchanged, 0 skipped, 0 failed" in out
 
 
@@ -242,7 +245,7 @@ def test_update_all_continues_past_failing_tool(monkeypatch, capsys):
     assert main(["update-all", "--yes"]) == 1
     out = capsys.readouterr().out
     assert "a: failed (boom)" in out
-    assert "b: updated at /p/b" in out
+    assert f"b: updated at {Path('/p/b')}" in out
     assert "update-all: 1 updated, 0 unchanged, 0 skipped, 1 failed" in out
 
 
@@ -286,7 +289,7 @@ def test_rollback_command_passes_steps_and_force(monkeypatch, capsys):
 
     assert main(["rollback", "demo", "2", "--yes", "--force"]) == 0
     assert calls == [("demo", 2, True)]
-    assert "Rolled back demo to abcdef1 at /p/demo" in capsys.readouterr().out
+    assert f"Rolled back demo to abcdef1 at {Path('/p/demo')}" in capsys.readouterr().out
 
 
 def test_rollback_command_defaults_to_one_step(monkeypatch):
