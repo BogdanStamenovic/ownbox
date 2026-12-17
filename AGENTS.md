@@ -27,6 +27,11 @@ For a repository with multiple executables, use a top-level `commands` mapping
 instead of `command`. Each key becomes a launcher and each value is a command
 string or platform mapping; all launchers share the same checkout and lifecycle.
 
+If the tool needs operating-system packages (ffmpeg, node, a compiler), list them under
+`dependencies:`. Ownbox installs only the missing ones through the machine's package manager
+before setup; check a manifest with `ownbox deps ./ownbox.yaml`. Keep pip/npm installs in
+`install.setup`.
+
 To ship a Claude Code skill, add a top-level `skill` key naming the
 checkout-relative directory (or list of directories) that hold a `SKILL.md`.
 Ownbox links each into `~/.claude/skills` on install and removes it on uninstall.

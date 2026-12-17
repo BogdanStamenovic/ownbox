@@ -9,13 +9,46 @@ Your GitHub account is the source of truth; the local catalog is just a fast cac
 
 ## Install
 
-Python 3.10+ and Git are required. The GitHub CLI is recommended for authentication and
-private repositories.
+Linux and macOS:
 
 ```bash
-gh auth login
-pipx install git+https://github.com/BogdanStamenovic/ownbox.git
+curl -fsSL https://raw.githubusercontent.com/BogdanStamenovic/ownbox/main/install.sh | sh
 ```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/BogdanStamenovic/ownbox/main/install.ps1 | iex
+```
+
+The installer needs nothing but a shell and a network connection. It:
+
+1. finds the system package manager: apt, dnf, pacman, zypper or apk on Linux;
+   Homebrew on macOS (installing Homebrew first if it is missing); winget on Windows,
+   else scoop or Chocolatey, else it installs scoop, which needs no administrator rights;
+2. installs Git and Python 3.10+ through it, only if they are missing (on openSUSE Leap,
+   whose `python3` is 3.6, it installs `python311`), plus the GitHub CLI if it can;
+3. clones Ownbox into its own tools directory and builds a virtual environment there;
+4. registers Ownbox as an installed tool, so it updates and rolls back like any other;
+5. puts the launcher directory on `PATH` (see [PATH](#path)).
+
+Rerunning the installer upgrades in place. An existing `pipx` installation of Ownbox is
+removed and replaced. Preview with `sh install.sh --dry-run` (or `$env:OWNBOX_DRY_RUN='1'`
+on Windows). Then:
+
+```bash
+gh auth login            # once, for private repositories and higher API limits
+ownbox sync
+ownbox self-update       # later: update Ownbox itself
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `OWNBOX_REPO` | `OWNER/NAME` to install from (default `BogdanStamenovic/ownbox`) |
+| `OWNBOX_REF` | Branch or tag to install |
+| `OWNBOX_SOURCE` | Git URL or local path to clone instead of GitHub |
+| `OWNBOX_NO_MODIFY_PATH` | `1` leaves shell startup files and the Windows user PATH alone |
+| `OWNBOX_NO_GH` | `1` skips installing the GitHub CLI |
 
 For development:
 
@@ -175,6 +208,51 @@ Git update, then runs `install.update`. Older manifests without it continue to r
 removing the launcher and checkout. Ownbox displays lifecycle commands for approval; pass `--yes`
 only for repositories you trust. If a remove command fails, Ownbox leaves the app installed.
 
+### System dependencies
+
+A tool that needs things from the operating system declares them, and Ownbox installs
+whatever is missing through the machine's own package manager before setup, update or
+rollback:
+
+```yaml
+dependencies:
+  - ffmpeg                       # bare name: probed with `command -v ffmpeg`
+  - node                         # well-known names map to each manager's package
+  - name: python
+    check: python3 -c "import sys; sys.exit(sys.version_info < (3, 10))"
+    packages:
+      apt: [python3, python3-venv]
+      brew: python@3.12
+      winget: Python.Python.3.12
+  - name: libcamera
+    command: libcamera-hello     # probe this executable instead of the name
+    packages: {apt: libcamera-apps, brew: null}   # null: not available there
+    platforms: [linux]           # only needed on these platforms
+```
+
+Each dependency is probed first: a `check` command exits 0, or else `command` (default: the
+name) is on `PATH`. A satisfied dependency is never reinstalled. Missing ones become one
+package-manager call (one per package for winget), shown in the same approval prompt as the
+setup commands and run with `sudo` (or `doas`) on Linux when you are not root. Afterwards
+Ownbox probes again, so a package that installs but provides nothing is an error rather
+than a silent success. If anything cannot be installed here (no package known for this
+manager, no `sudo`), Ownbox refuses before cloning or touching the checkout.
+
+Supported managers: `apt`, `dnf`, `pacman`, `zypper`, `apk`, `brew`, `winget`, `scoop`,
+`choco`. Set `OWNBOX_PACKAGE_MANAGER` to force one. Names Ownbox already maps across
+managers: `git`, `gh`, `python`, `node`, `npm`, `ffmpeg`, `curl`, `jq`, `sqlite3`, `go`,
+`cargo`, `uv`, `rg`, `tmux`, `make`; any other bare name is assumed to have the same
+package name everywhere except winget, whose `Publisher.Package` ids must be given.
+
+Dependencies are for the operating system. Language packages (pip, npm, cargo) belong in
+`install.setup`, where they install into the tool's own checkout.
+
+```bash
+ownbox deps TOOL              # what is satisfied, what is missing, which package
+ownbox deps TOOL --install    # install what is missing now
+ownbox deps ./ownbox.yaml     # check a manifest you are writing
+```
+
 Commit the file to the repository's default branch and run `ownbox sync`. The repository was
 already searchable; its new setup and entry command will now be available. No change to a central
 registry is needed.
@@ -233,6 +311,7 @@ defaults to `~/.claude/skills` on every platform).
 | `command` | one entry form required unless `skill` is set | Single entry command string, or mapping by platform |
 | `commands` | one entry form required unless `skill` is set | Launcher-name map whose values are commands or platform mappings |
 | `skill` | no | Checkout-relative path (or list of paths) to skill directories linked into `~/.claude/skills` |
+| `dependencies` | no | System packages the tool needs; see [System dependencies](#system-dependencies) |
 
 Lifecycle commands are code from the repository. Ownbox displays them and asks for confirmation
 before running them. Use `--yes` only for repositories you trust.
@@ -293,6 +372,21 @@ On Windows, tools and `.cmd` launchers default to `%LOCALAPPDATA%\ownbox`, the c
 `%LOCALAPPDATA%\ownbox\cache`, and configuration is under `%APPDATA%\ownbox`. Add
 `%LOCALAPPDATA%\ownbox\bin` to `PATH`, or set `OWNBOX_BIN_DIR` to a directory already on `PATH`.
 
+### PATH
+
+Launchers are only useful if their directory is on `PATH`, so Ownbox puts it there when the
+installer runs, when a tool is installed, and on `ownbox doctor --fix`:
+
+- **Linux and macOS:** if the directory is not already on `PATH`, one marked block is appended
+  to `~/.profile`, plus `~/.bashrc`, `~/.bash_profile` (only if it exists), `~/.zshrc` and
+  `~/.config/fish/conf.d/ownbox.fish` for the shells that are present. The block checks before
+  adding, so sourcing it twice does not duplicate the entry, and a file that already has it is
+  never touched again. If `PATH` already contains the directory, no file is changed.
+- **Windows:** the directory is appended to the user `Path` in the registry, and running
+  programs are told the environment changed. New terminals see it; the current one does not.
+
+`OWNBOX_NO_MODIFY_PATH=1` turns all of this off.
+
 Run `ownbox doctor` if authentication or dependencies are not working.
 
 ## Troubleshooting
@@ -313,6 +407,28 @@ above and try again once the rate limit window resets.
 **Other GitHub API errors**: Ownbox surfaces the GitHub API's own error message (for
 example, an unknown owner or a network failure reaching `api.github.com`). Re-run
 `ownbox doctor` to confirm connectivity and login state.
+
+## Limitations
+
+- **Tested platforms.** The Linux installer is exercised in fresh containers of Debian 12,
+  Ubuntu 22.04, Fedora 41, Alpine 3.20, Arch and openSUSE Leap 15.6, as root and as a sudo
+  user. macOS and Windows are exercised only on GitHub's hosted runners, which already
+  ship Homebrew, Git and Python; the "no package manager at all" paths (installing Homebrew
+  or scoop) have not been run on a bare machine.
+- **Linux needs a package manager Ownbox knows.** NixOS, Gentoo, Void and Slackware are not
+  supported for automatic dependencies; declare nothing and install by hand there.
+- **Old distributions.** Where the system Python is older than 3.10 and the package manager
+  offers nothing newer under a name Ownbox knows (Ubuntu 20.04, Debian 11), the installer
+  stops and says so instead of building Python itself.
+- **Dependency checks are presence checks.** Without a `check:`, "satisfied" means the
+  executable is on `PATH`, whatever its version.
+- **No uninstalling of dependencies.** `ownbox uninstall` never removes system packages, since
+  other software may rely on them.
+- **Windows PATH changes need a new terminal.** Windows offers no way to update the
+  environment of shells that are already open.
+- **Root for system packages.** On Linux, installing a dependency needs root through `sudo` or
+  `doas`; in a non-interactive session that means passwordless sudo, or it fails with the
+  exact command to run.
 
 ## Contributing
 

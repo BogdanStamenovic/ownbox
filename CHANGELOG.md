@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-17
+
+### Added
+
+- `install.sh` (Linux, macOS) and `install.ps1` (Windows) bootstrap Ownbox without pipx:
+  they install Git and Python 3.10+ through the system package manager when missing
+  (installing Homebrew or scoop when a machine has no manager), clone Ownbox, build its
+  venv and register it as an installed tool. Rerunning them upgrades; a pipx install is
+  replaced. `--dry-run` previews.
+- `ownbox self-update` updates Ownbox through the same path as every tool, so
+  `ownbox rollback ownbox` works too.
+- `dependencies` manifest field: system packages probed before setup, update and rollback,
+  and installed through apt, dnf, pacman, zypper, apk, brew, winget, scoop or choco only
+  when missing. Shown in the approval prompt; refused before cloning if unresolvable.
+- `ownbox deps NAME|PATH [--install]` shows and satisfies a tool's dependencies.
+- Ownbox puts its launcher directory on PATH on every platform (shell startup files, or the
+  Windows user PATH); `ownbox doctor --fix` does it on demand. `OWNBOX_NO_MODIFY_PATH=1`
+  opts out.
+
+### Changed
+
+- The repository's own manifest is named `ownbox` (was `ownbox-dev`) and runs
+  `python -m ownbox`, so a running Ownbox on Windows can reinstall itself.
+- `ownbox install` asks for approval inside `install()`, after the dependency plan is known.
+
 ## [0.7.0] - 2026-09-11
 
 ### Added
