@@ -68,6 +68,9 @@ DEPENDENCIES
       - name: python
         check: python3 -c "import sys; sys.exit(sys.version_info < (3, 10))"
         packages: {apt: [python3, python3-venv], winget: Python.Python.3.12}
+      - name: tmux
+        optional: true                      asked at install, not required
+        reason: lets wake inject reminders into tmux sessions
       - name: libcamera
         command: libcamera-hello            executable to probe
         packages: {apt: libcamera-apps, brew: null}   null = not available
@@ -80,12 +83,19 @@ DEPENDENCIES
   pkg-config socat pandoc sox tesseract yt-dlp espeak-ng. Any other name needs
   `packages:` for winget at least.
 
+  Optional dependencies are asked about one by one at install, with the
+  reason shown. The answers are remembered per tool, so an update asks only
+  about optional dependencies that are new. Without a terminal (or with
+  --yes) they are skipped and listed; --with NAME or --with-optional picks
+  them non-interactively; `ownbox deps NAME --install --optional` later.
+  A failed optional install warns and does not fail the install.
+
   ownbox detect [PATH]          what the code uses, with file:line evidence
   ownbox detect --write         add the new ones to ownbox.yaml (comments kept)
-  "maybe" findings rest on weak evidence: a program the code only checks for
-  (shutil.which, usually an optional feature) or a lockfile (uv.lock shows what
-  the developer uses, not what install runs). They are never written
-  automatically; declare them by hand if the tool really needs them.
+  A program the code only checks for (shutil.which) is an optional feature:
+  --write declares it `optional: true`; add a `reason:` by hand. A lockfile
+  alone (uv.lock) is a "maybe": it shows what the developer uses, not what
+  install runs, so it is never written.
 
 CHECKLIST FOR A NEW TOOL
   [ ] ownbox.yaml with setup, update and remove

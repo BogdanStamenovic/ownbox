@@ -23,6 +23,7 @@ from .store import (
     UpToDate,
     adopt_self,
     bin_home,
+    commit_installation,
     config_home,
     install,
     installations,
@@ -219,6 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("name")
     add.add_argument("--path", type=Path, help="custom clone destination")
     add.add_argument("-y", "--yes", action="store_true", help="approve manifest setup commands")
+    add_optional_flags(add)
 
     remove = sub.add_parser(
         "uninstall", aliases=["remove"], help="unregister a tool and remove its checkout"
@@ -240,6 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="rerun the update steps even when the commit has not changed",
     )
+    add_optional_flags(upgrade)
 
     update_all = sub.add_parser("update-all", help="pull and update every installed tool")
     update_all.add_argument(
@@ -318,6 +321,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--install", action="store_true", help="install whatever is missing now"
     )
     deps_cmd.add_argument("-y", "--yes", action="store_true", help="approve install commands")
+    deps_cmd.add_argument(
+        "--optional", action="store_true", help="with --install: optional dependencies too"
+    )
 
     detect_cmd = sub.add_parser(
         "detect", help="find the system packages a repository's code uses"
@@ -368,7 +374,11 @@ def run_update_all(assume_yes: bool) -> int:
             return confirm_commands(name, "update", commands, assume_yes)
 
         try:
-            target = update(name, approve_commands=approve)
+            target = update(
+                name,
+                approve_commands=approve,
+                choose_optional=optional_chooser(assume_yes, False, []),
+            )
         except UpToDate as exc:
             unchanged += 1
             print(f"{name}: already up to date at {exc.revision[:7]}")
@@ -425,7 +435,14 @@ def main(argv: list[str] | None = None) -> int:
                 return answers[-1]
 
             try:
-                target = install(tool, args.path, approve_commands=approve)
+                target = install(
+                    tool,
+                    args.path,
+                    approve_commands=approve,
+                    choose_optional=optional_chooser(
+                        args.yes, args.with_optional, args.with_names
+                    ),
+                )
             except RuntimeError:
                 if answers and not answers[-1]:
                     return 2
@@ -465,6 +482,9 @@ def main(argv: list[str] | None = None) -> int:
                         args.name, "update", commands, args.yes
                     ),
                     force=args.force,
+                    choose_optional=optional_chooser(
+                        args.yes, args.with_optional, args.with_names
+                    ),
                 )
             except UpToDate as exc:
                 print(f"{exc} (nothing to do; --force reruns the update steps)")
@@ -497,7 +517,10 @@ def main(argv: list[str] | None = None) -> int:
             for line in deps.status_lines(tool.dependencies):
                 print(line)
             if args.install:
-                dep_plan = deps.plan(tool.dependencies)
+                chosen = frozenset(
+                    dep.name for dep in tool.dependencies if dep.optional and args.optional
+                )
+                dep_plan = deps.plan(tool.dependencies, chosen)
                 dep_plan.raise_if_unresolved(tool.name)
                 if not dep_plan.steps:
                     print("Nothing to install.")
@@ -505,6 +528,8 @@ def main(argv: list[str] | None = None) -> int:
                 if not confirm_commands(tool.name, "dependency", dep_plan.display, args.yes):
                     return 2
                 deps.apply(dep_plan, tool.name)
+                if chosen:
+                    record_optional_choices(args.name, chosen)
                 print("Dependencies satisfied.")
         elif args.command == "help":
             if args.topic:
@@ -520,16 +545,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"declared   {name}")
             for finding in report.new:
                 print(f"new        {finding.name:<12} {', '.join(finding.evidence)}")
+            for finding in report.optional:
+                print(f"optional   {finding.name:<12} {', '.join(finding.evidence)}  (only checked for)")
             for finding in report.maybe:
-                print(f"maybe      {finding.name:<12} {', '.join(finding.evidence)}  (weak evidence: only checked for, or a lockfile)")
+                if not finding.checked:
+                    print(f"maybe      {finding.name:<12} {', '.join(finding.evidence)}  (weak evidence)")
             if not report.findings:
                 print("No system dependencies detected.")
             if args.write:
                 if manifest is None:
                     raise RuntimeError(f"no ownbox.yaml in {root}; run 'ownbox init' first")
                 names = [finding.name for finding in report.new]
-                if detect.write_dependencies(manifest_path, names):
-                    print(f"Added to {manifest_path}: {', '.join(names)}")
+                optional = [finding.name for finding in report.optional]
+                if detect.write_dependencies(manifest_path, names, optional):
+                    added = names + [f"{name} (optional)" for name in optional]
+                    print(f"Added to {manifest_path}: {', '.join(added)}")
                 else:
                     print("ownbox.yaml already declares everything detected.")
         elif args.command == "push":
@@ -655,6 +685,46 @@ def resolve_entry_executable(command: str, checkout: Path) -> str:
     return command[: match.start()] + quoted + command[match.end() :]
 
 
+def optional_chooser(assume_yes: bool, with_all: bool, with_names: list[str]):
+    """Build the callback that decides which optional dependencies to install.
+
+    --with-optional takes them all and --with NAME takes the named ones (and so
+    records the rest as declined). Otherwise a terminal is asked one by one;
+    without one (or with --yes) nothing is decided and they are skipped.
+    """
+
+    def choose(candidates: list) -> set[str] | None:
+        if with_all:
+            return {dep.name for dep in candidates}
+        if with_names:
+            return {dep.name for dep in candidates if dep.name in with_names}
+        if assume_yes or not sys.stdin.isatty():
+            return None
+        picked = set()
+        for dep in candidates:
+            why = dep.reason or "optional feature"
+            answer = input(f"Optional dependency {dep.name}: {why}. Install it? [y/N] ")
+            if answer.strip().casefold() in {"y", "yes"}:
+                picked.add(dep.name)
+        return picked
+
+    return choose
+
+
+def add_optional_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--with-optional", action="store_true", help="install every optional dependency"
+    )
+    parser.add_argument(
+        "--with",
+        dest="with_names",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="install this optional dependency; repeat as needed",
+    )
+
+
 def report_path_change() -> None:
     try:
         message = pathenv.ensure(bin_home())
@@ -680,6 +750,16 @@ def adopt_self_command(arguments: list[str]) -> int:
     print(f"Ownbox launcher: {launcher}")
     report_path_change()
     return 0
+
+
+def record_optional_choices(name: str, chosen: frozenset[str]) -> None:
+    """Remember optional dependencies installed by hand, so updates keep them."""
+    try:
+        installed_name, item = resolve_installation(installations(), name)
+    except (KeyError, RuntimeError):
+        return
+    item["optional"] = {**(item.get("optional") or {}), **{dep: True for dep in chosen}}
+    commit_installation(installed_name, item)
 
 
 def dependency_manifest(name: str) -> Manifest:
@@ -714,6 +794,7 @@ def dispatch_tool(name: str, arguments: list[str]) -> int:
                     approve_commands=lambda commands: confirm_commands(
                         installed_name, "update", commands, assume_yes
                     ),
+                    choose_optional=optional_chooser(assume_yes, False, []),
                 )
             except UpToDate as exc:
                 print(f"{exc} (nothing to do)")

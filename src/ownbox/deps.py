@@ -304,10 +304,20 @@ def _root_prefix(manager: PackageManager) -> list[str] | None:
     return None
 
 
-def plan(dependencies: tuple[Dependency, ...]) -> Plan:
+def missing_optional(dependencies: tuple[Dependency, ...]) -> list[Dependency]:
+    """Optional dependencies that apply here and are not yet satisfied."""
+    return [
+        dep
+        for dep in dependencies
+        if dep.optional and applies_here(dep) and not is_satisfied(dep)
+    ]
+
+
+def plan(dependencies: tuple[Dependency, ...], chosen: frozenset[str] = frozenset()) -> Plan:
+    """Plan the required dependencies, plus the optional ones named in `chosen`."""
     result = Plan()
     for dep in dependencies:
-        if not applies_here(dep):
+        if not applies_here(dep) or (dep.optional and dep.name not in chosen):
             continue
         (result.satisfied if is_satisfied(dep) else result.missing).append(dep)
     if not result.missing:
@@ -439,6 +449,10 @@ def status_lines(dependencies: tuple[Dependency, ...]) -> list[str]:
             continue
         if is_satisfied(dep):
             lines.append(f"  {dep.name:<16} ok")
+            continue
+        if dep.optional:
+            why = f" ({dep.reason})" if dep.reason else ""
+            lines.append(f"  {dep.name:<16} optional, not installed{why}")
             continue
         names = package_names(dep, manager.name) if manager else None
         how = f"missing -> {manager.name} {' '.join(names)}" if manager and names else "missing"

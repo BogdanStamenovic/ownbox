@@ -36,7 +36,7 @@ TOP_LEVEL_KEYS = {
 
 INSTALL_KEYS = {"setup", "update", "remove", "platforms"}
 
-DEPENDENCY_KEYS = {"name", "command", "check", "packages", "platforms"}
+DEPENDENCY_KEYS = {"name", "command", "check", "packages", "platforms", "optional", "reason"}
 
 # Package managers a dependency's `packages:` may name; deps.py knows how to drive each.
 PACKAGE_MANAGERS = {"apt", "dnf", "pacman", "zypper", "apk", "brew", "winget", "scoop", "choco"}
@@ -117,9 +117,15 @@ class Dependency:
     check: str | None = None
     packages: dict[str, tuple[str, ...] | None] = field(default_factory=dict)
     platforms: tuple[str, ...] = ()
+    # An optional dependency enables a feature; the person installing is asked.
+    optional: bool = False
+    reason: str | None = None
 
     def to_dict(self) -> dict[str, Any] | str:
-        if not (self.command or self.check or self.packages or self.platforms):
+        if not (
+            self.command or self.check or self.packages or self.platforms or self.optional
+            or self.reason
+        ):
             return self.name
         result: dict[str, Any] = {"name": self.name}
         if self.command:
@@ -133,6 +139,10 @@ class Dependency:
             }
         if self.platforms:
             result["platforms"] = list(self.platforms)
+        if self.optional:
+            result["optional"] = True
+        if self.reason:
+            result["reason"] = self.reason
         return result
 
 
@@ -193,9 +203,18 @@ def normalize_dependencies(raw: Any) -> tuple[Dependency, ...]:
         if invalid:
             raise ManifestError(f"{label} platforms has unsupported value(s): {', '.join(invalid)}")
 
+        optional = item.get("optional", False)
+        if not isinstance(optional, bool):
+            raise ManifestError(f"{label} optional must be true or false")
+        reason = item.get("reason")
+        if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+            raise ManifestError(f"{label} reason must be a sentence")
+
         result.append(
             Dependency(
                 name=name,
+                optional=optional,
+                reason=reason.strip() if reason else None,
                 command=command.strip() if command else None,
                 check=check.strip() if check else None,
                 packages=packages,

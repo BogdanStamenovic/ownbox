@@ -95,7 +95,9 @@ RUNS = re.compile(
 QUOTED = re.compile(r"""["'`]([A-Za-z0-9][A-Za-z0-9._+-]*)["'`\s]""")
 SHELL_SUFFIXES = {".sh", ".bash", ".zsh"}
 # Words in command position: start of a line or after a separator or $( .
-SHELL_COMMAND = re.compile(r"(?:^|[|;&(]|\$\(|\bthen\b|\bdo\b|\bexec\b|\bsudo\b)\s*([A-Za-z0-9][A-Za-z0-9._+-]*)")
+SHELL_COMMAND = re.compile(
+    r"(?:^|[|;&(]|\$\(|\bthen\b|\bdo\b|\bexec\b|\bsudo\b)\s*([A-Za-z0-9][A-Za-z0-9._+-]*)"
+)
 
 
 @dataclass
@@ -105,6 +107,9 @@ class Finding:
     # False while the only evidence is a presence check (shutil.which, LookPath),
     # which usually guards an optional feature: shown, never auto-declared.
     strong: bool = False
+    # Code looks the program up (shutil.which) without running it on that line:
+    # the signature of an optional feature, so it is declared `optional: true`.
+    checked: bool = False
 
 
 @dataclass
@@ -117,6 +122,10 @@ class Report:
         return [
             f for name, f in sorted(self.findings.items()) if name not in self.declared and f.strong
         ]
+
+    @property
+    def optional(self) -> list[Finding]:
+        return [f for f in self.maybe if f.checked]
 
     @property
     def maybe(self) -> list[Finding]:
@@ -204,6 +213,9 @@ def _scan_file(path: Path, rel: str, findings: dict[str, Finding]) -> None:
         strong = not (PRESENCE_ONLY.search(line) and not RUNS.search(line))
         for match in QUOTED.finditer(line + " "):
             _add(findings, match.group(1), f"{rel}:{number}", strong)
+            name = EXECUTABLES.get(match.group(1))
+            if not strong and name in findings:
+                findings[name].checked = True
 
 
 def detect(root: Path, manifest: Manifest | None = None) -> Report:
@@ -237,14 +249,21 @@ def detect(root: Path, manifest: Manifest | None = None) -> Report:
 DEPENDENCIES_LINE = re.compile(r"^dependencies:[ \t]*(\[\s*\])?[ \t]*(#.*)?$")
 
 
-def add_to_manifest_text(text: str, names: list[str]) -> str:
+def _entry(name: str, optional: bool) -> str:
+    return f"{{name: {name}, optional: true}}" if optional else name
+
+
+def add_to_manifest_text(text: str, names: list[str], optional: list[str] | None = None) -> str:
     """Append `names` to the dependencies list without reformatting the file.
 
     A YAML round trip would drop comments and reorder keys in a file a person
     maintains, so the new entries are spliced in as text and the result is
     re-parsed by the caller.
     """
-    if not names:
+    entries = [_entry(name, False) for name in names] + [
+        _entry(name, True) for name in optional or []
+    ]
+    if not entries:
         return text
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
@@ -267,26 +286,29 @@ def add_to_manifest_text(text: str, names: list[str]) -> str:
         # Insert after the last non-blank line of the block, not after trailing blanks.
         while end > index + 1 and not lines[end - 1].strip():
             end -= 1
-        new_lines = [f"{indent}- {name}\n" for name in names]
+        new_lines = [f"{indent}- {entry}\n" for entry in entries]
         return "".join(lines[:end] + new_lines + lines[end:])
     if any(re.match(r"^dependencies\s*:", line) for line in lines):
         raise ManifestError(
             "ownbox.yaml has a dependencies key Ownbox cannot edit safely (flow style?); "
-            "add these by hand: " + ", ".join(names)
+            "add these by hand: " + ", ".join(entries)
         )
-    block = "\ndependencies:\n" + "".join(f"  - {name}\n" for name in names)
+    block = "\ndependencies:\n" + "".join(f"  - {entry}\n" for entry in entries)
     return "".join(lines) + block
 
 
-def write_dependencies(manifest_path: Path, names: list[str]) -> bool:
-    """Add `names` to ownbox.yaml; True if the file changed. Validates before writing."""
-    if not names:
+def write_dependencies(
+    manifest_path: Path, names: list[str], optional: list[str] | None = None
+) -> bool:
+    """Add `names` (and `optional` ones) to ownbox.yaml; True if it changed. Validates first."""
+    optional = optional or []
+    if not names and not optional:
         return False
     original = manifest_path.read_text(encoding="utf-8")
-    updated = add_to_manifest_text(original, names)
+    updated = add_to_manifest_text(original, names, optional)
     data = yaml.safe_load(updated)
     parsed = Manifest.from_dict(data) if isinstance(data, dict) else None
-    if parsed is None or not {*names} <= {dep.name for dep in parsed.dependencies}:
+    if parsed is None or not {*names, *optional} <= {dep.name for dep in parsed.dependencies}:
         raise ManifestError("adding dependencies produced an invalid ownbox.yaml; nothing written")
     manifest_path.write_text(updated, encoding="utf-8")
     return True

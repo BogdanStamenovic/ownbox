@@ -228,7 +228,18 @@ dependencies:
     command: libcamera-hello     # probe this executable instead of the name
     packages: {apt: libcamera-apps, brew: null}   # null: not available there
     platforms: [linux]           # only needed on these platforms
+  - name: tmux
+    optional: true               # a feature, not a requirement: asked at install
+    reason: lets wake inject reminders into tmux sessions
 ```
+
+**Optional dependencies** are asked about one by one when a tool is installed, with their
+`reason`. The answers are stored with the installation, so `update` asks only about optional
+dependencies that are new, and quietly reinstalls one you accepted earlier if it has gone
+missing. Without a terminal, or with `--yes`, optional dependencies are skipped and listed;
+`--with NAME` (repeatable) or `--with-optional` choose them non-interactively, and
+`ownbox deps NAME --install --optional` installs them later. An optional dependency that
+cannot be installed only produces a warning.
 
 Each dependency is probed first: a `check` command exits 0, or else `command` (default: the
 name) is on `PATH`. A satisfied dependency is never reinstalled. Missing ones become one
@@ -271,7 +282,8 @@ position in a shell script, or a quoted program name on a line that starts a pro
 Python, JS/TS, Go or Rust. `tests/`, `docs/`, `examples/`, virtual environments and vendored
 code are skipped. Only programs Ownbox already maps to every package manager are proposed,
 because a false positive installs a package on every machine that installs the tool.
-"maybe" findings (a program only looked up with `shutil.which`, or a `uv.lock`) are shown but
+A program the code only looks up (`shutil.which`, `exec.LookPath`) guards an optional feature, so
+`--write` declares it `optional: true`. A lockfile alone (`uv.lock`) is shown as "maybe" and
 never written. `ownbox detect --write` adds the new ones to `ownbox.yaml` as text, so comments
 and key order survive; it never removes anything.
 

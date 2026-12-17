@@ -45,6 +45,7 @@ def test_detect_finds_used_programs_with_evidence(repo):
     assert report.findings["ffmpeg"].evidence == ["run.sh:4"]
     assert report.findings["yt-dlp"].evidence == ["src/tool/media.py:2"]
     assert [f.name for f in report.maybe] == ["tmux"]
+    assert [f.name for f in report.optional] == ["tmux"]
     assert "pandoc" not in report.findings  # tests/ is skipped
     assert "sox" not in report.findings  # quoted, but nothing runs it
 
@@ -149,8 +150,13 @@ def test_push_declares_commits_and_pushes(pushed_repo):
     write(root / "notes.txt", "edited")
     code, out = run_push(root)
     assert code == 0
-    assert git(origin, "log", "-1", "--format=%s") == "Declare system dependencies: ffmpeg, jq, python, yt-dlp"
-    assert "maybe needs tmux" in out
+    assert (
+        git(origin, "log", "-1", "--format=%s")
+        == "Declare system dependencies: ffmpeg, jq, python, yt-dlp, tmux (optional)"
+    )
+    assert "detected optional dependency tmux" in out
+    deps = Manifest.from_path(root / "ownbox.yaml").dependencies
+    assert [(d.name, d.optional) for d in deps][-1] == ("tmux", True)
     assert "1 uncommitted change(s) are NOT pushed: notes.txt" in out
     assert git(origin, "show", "HEAD:notes.txt") == "x"
     assert "origin is not on GitHub" in out
@@ -188,7 +194,7 @@ def test_push_updates_the_installed_copy_and_catalog(pushed_repo, monkeypatch):
     assert code == 0 and updated == ["tool"]
     assert "installed copy 'tool' updated" in out
     (entry,) = Catalog.load().tools
-    assert [d.name for d in entry.dependencies] == ["ffmpeg", "jq", "python", "yt-dlp"]
+    assert [d.name for d in entry.dependencies] == ["ffmpeg", "jq", "python", "yt-dlp", "tmux"]
 
 
 def test_push_on_a_feature_branch_stops_after_pushing(pushed_repo, monkeypatch):

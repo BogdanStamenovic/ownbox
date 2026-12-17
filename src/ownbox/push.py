@@ -77,7 +77,9 @@ def push(root: Path, options: PushOptions, approve: Approve, say: Say = print) -
     root = Path(git(root, "rev-parse", "--show-toplevel"))
     manifest_path = root / "ownbox.yaml"
     if not manifest_path.is_file():
-        raise RuntimeError(f"no ownbox.yaml in {root}; run 'ownbox init' first (see 'ownbox help dev')")
+        raise RuntimeError(
+            f"no ownbox.yaml in {root}; run 'ownbox init' first (see 'ownbox help dev')"
+        )
     repo = github_repo(root) or ""
     manifest = Manifest.from_path(manifest_path, repo)
     say(f"manifest ok: {manifest.name} ({manifest_path})")
@@ -91,25 +93,38 @@ def push(root: Path, options: PushOptions, approve: Approve, say: Say = print) -
     if options.detect_deps:
         report = detect.detect(root, manifest)
         for finding in report.maybe:
-            say(f"maybe needs {finding.name} (weak evidence, not declared): {', '.join(finding.evidence)}")
-        names = [finding.name for finding in report.new]
+            if not finding.checked:
+                say(
+                    f"maybe needs {finding.name} (weak evidence, not declared): {', '.join(finding.evidence)}"
+                )
         for finding in report.new:
             say(f"detected dependency {finding.name}: {', '.join(finding.evidence)}")
-        if names and options.dry_run:
-            say(f"would declare in ownbox.yaml and commit: {', '.join(names)}")
-        elif names and "ownbox.yaml" in dirty_before:
-            detect.write_dependencies(manifest_path, names)
+        for finding in report.optional:
+            say(f"detected optional dependency {finding.name}: {', '.join(finding.evidence)}")
+        optional = [finding.name for finding in report.optional]
+        names = [finding.name for finding in report.new]
+        everything = names + [f"{name} (optional)" for name in optional]
+        if everything and options.dry_run:
+            say(f"would declare in ownbox.yaml and commit: {', '.join(everything)}")
+        elif everything and "ownbox.yaml" in dirty_before:
+            detect.write_dependencies(manifest_path, names, optional)
             say(
                 "declared them in ownbox.yaml, but it already had uncommitted edits of yours, "
                 "so nothing was committed; review, commit and rerun"
             )
             return 1
-        elif names:
-            detect.write_dependencies(manifest_path, names)
+        elif everything:
+            detect.write_dependencies(manifest_path, names, optional)
             git(root, "add", "--", "ownbox.yaml")
-            git(root, "commit", "--quiet", "-m", f"Declare system dependencies: {', '.join(names)}")
-            say(f"committed ownbox.yaml with: {', '.join(names)}")
-        elif not report.new:
+            git(
+                root,
+                "commit",
+                "--quiet",
+                "-m",
+                f"Declare system dependencies: {', '.join(everything)}",
+            )
+            say(f"committed ownbox.yaml with: {', '.join(everything)}")
+        else:
             say("dependencies: nothing new detected")
 
     others = [path for path in dirty_paths(root) if path != "ownbox.yaml"]
@@ -129,7 +144,9 @@ def push(root: Path, options: PushOptions, approve: Approve, say: Say = print) -
     # 3. Catalog and installed copy follow the default branch only.
     default = default_branch(root)
     if default and branch != default:
-        say(f"{branch} is not the default branch ({default}); catalog and installed copy left alone")
+        say(
+            f"{branch} is not the default branch ({default}); catalog and installed copy left alone"
+        )
         return 0
     if not repo:
         say("origin is not on GitHub; catalog and installed copy left alone")
@@ -148,7 +165,9 @@ def push(root: Path, options: PushOptions, approve: Approve, say: Say = print) -
 
     name = installed_name_for(repo)
     if name is None:
-        say(f"{manifest.name} is not installed here; 'ownbox install {manifest.name}' to install it")
+        say(
+            f"{manifest.name} is not installed here; 'ownbox install {manifest.name}' to install it"
+        )
         return 0
     if not options.update_installed:
         say(f"installed copy '{name}' not updated (--no-update)")

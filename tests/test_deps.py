@@ -382,3 +382,113 @@ def test_pacman_syncs_only_a_missing_database(linux, monkeypatch, tmp_path):
         "pacman -Sy --noconfirm",
         "pacman -S --needed --noconfirm jq",
     )
+
+
+# --- optional dependencies ---------------------------------------------------------
+
+
+def test_optional_parse_and_round_trip():
+    manifest = manifest_with([{"name": "tmux", "optional": True, "reason": "session wake"}])
+    (dep,) = manifest.dependencies
+    assert dep.optional and dep.reason == "session wake"
+    assert Manifest.from_dict(manifest.to_dict()).dependencies == manifest.dependencies
+    with pytest.raises(ManifestError, match="true or false"):
+        manifest_with([{"name": "x", "optional": "yes"}])
+
+
+def test_plan_ignores_unchosen_optional(linux, monkeypatch):
+    monkeypatch.setattr("ownbox.deps.shutil.which", fake_which({"apk"}))
+    monkeypatch.setattr("ownbox.deps.os.geteuid", lambda: 0, raising=False)
+    deps_ = (Dependency("jq"), Dependency("tmux", optional=True))
+    assert deps.plan(deps_).display == ("apk add jq",)
+    assert deps.plan(deps_, frozenset({"tmux"})).display == ("apk add jq tmux",)
+
+
+@pytest.fixture
+def optional_env(tmp_path, monkeypatch, linux):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("OWNBOX_BIN_DIR", str(tmp_path / "bin"))
+    present = {"apk"}
+    monkeypatch.setattr("ownbox.deps.shutil.which", lambda n: n if n in present else None)
+    monkeypatch.setattr("ownbox.deps.os.geteuid", lambda: 0, raising=False)
+    installed = []
+
+    def fake_dep_run(command, **kwargs):
+        if command[:2] == ["apk", "add"]:
+            installed.append(command[2:])
+            present.update(command[2:])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr("ownbox.deps.subprocess.run", fake_dep_run)
+
+    def fake_store_run(command, **kwargs):
+        if command[:2] == ["git", "clone"]:
+            Path(command[-1]).mkdir(parents=True)
+        return subprocess.CompletedProcess(command, 0, stdout="abc\n", stderr="")
+
+    monkeypatch.setattr("ownbox.store._run", fake_store_run)
+    return installed, present
+
+
+def optional_tool(*extra):
+    return Manifest.from_dict(
+        {
+            "name": "t",
+            "description": "d",
+            "command": "t",
+            "dependencies": [
+                {"name": "tmux", "optional": True, "reason": "session wake"},
+                {"name": "jq", "optional": True},
+                *extra,
+            ],
+        },
+        "me/t",
+    )
+
+
+def test_install_asks_about_optional_and_remembers(optional_env):
+    installed, _ = optional_env
+    from ownbox.store import install, installations
+
+    asked = []
+    install(optional_tool(), choose_optional=lambda c: asked.append([d.name for d in c]) or {"tmux"})
+    assert asked == [["tmux", "jq"]]
+    assert installed == [["tmux"]]
+    assert installations()["t"]["optional"] == {"tmux": True, "jq": False}
+
+
+def test_non_interactive_install_skips_optional_without_recording(optional_env, capsys):
+    installed, _ = optional_env
+    from ownbox.store import install, installations
+
+    install(optional_tool(), choose_optional=lambda c: None)
+    assert installed == []
+    assert "optional" not in installations()["t"]
+    assert "ownbox deps t --install --optional" in capsys.readouterr().err
+
+
+def test_update_asks_only_about_new_optional_and_restores_accepted(optional_env, monkeypatch):
+    installed, present = optional_env
+    from ownbox import store
+
+    store.install(optional_tool(), choose_optional=lambda c: {"tmux"})
+    present.discard("tmux")  # accepted earlier, gone now: reinstalled silently
+    monkeypatch.setattr(
+        store,
+        "_read_incoming_manifest",
+        lambda target, repo: optional_tool({"name": "rg", "optional": True}),
+    )
+    asked = []
+    store.update("t", force=True, choose_optional=lambda c: asked.append([d.name for d in c]) or set())
+    assert asked == [["rg"]]
+    assert installed[-1] == ["tmux"]
+    assert store.installations()["t"]["optional"] == {"tmux": True, "jq": False, "rg": False}
+
+
+def test_unavailable_optional_warns_instead_of_failing(optional_env, capsys):
+    from ownbox.store import install, installations
+
+    tool = optional_tool({"name": "special", "optional": True, "packages": {"apk": None}})
+    install(tool, choose_optional=lambda c: {"special"})
+    assert installations()["t"]["state"] == "complete"
+    assert "skipping optional special" in capsys.readouterr().err

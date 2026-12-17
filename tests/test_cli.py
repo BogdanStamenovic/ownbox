@@ -212,7 +212,7 @@ def test_update_all_happy_path(monkeypatch, capsys):
     )
     calls = []
 
-    def fake_update(name, approve_commands=None):
+    def fake_update(name, approve_commands=None, **kwargs):
         calls.append(name)
         return Path(f"/p/{name}")
 
@@ -232,7 +232,7 @@ def test_update_all_continues_past_failing_tool(monkeypatch, capsys):
         lambda: {"a": {"path": "/p/a"}, "b": {"path": "/p/b"}},
     )
 
-    def fake_update(name, approve_commands=None):
+    def fake_update(name, approve_commands=None, **kwargs):
         if name == "a":
             raise RuntimeError("boom")
         return Path("/p/b")
@@ -257,7 +257,7 @@ def test_update_all_skips_incomplete_installs(monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(
         "ownbox.cli.update",
-        lambda name, approve_commands=None: calls.append(name) or Path("/p/b"),
+        lambda name, approve_commands=None, **kwargs: calls.append(name) or Path("/p/b"),
     )
 
     assert main(["update-all", "--yes"]) == 0
@@ -398,7 +398,7 @@ def test_update_all_counts_unchanged_tools(monkeypatch, capsys):
         lambda: {"a": {"path": "/p/a", "state": "complete"}, "b": {"path": "/p/b", "state": "complete"}},
     )
 
-    def fake_update(name, approve_commands=None):
+    def fake_update(name, approve_commands=None, **kwargs):
         if name == "a":
             raise UpToDate("a", Path("/p/a"), "abcdef1234")
         return Path(f"/p/{name}")
@@ -413,7 +413,7 @@ def test_update_all_counts_unchanged_tools(monkeypatch, capsys):
 def test_update_reports_up_to_date_and_exits_zero(monkeypatch, capsys):
     from ownbox.store import UpToDate
 
-    def fake_update(name, approve_commands=None, force=False):
+    def fake_update(name, approve_commands=None, force=False, **kwargs):
         raise UpToDate(name, Path("/p/demo"), "abcdef1234")
 
     monkeypatch.setattr("ownbox.cli.update", fake_update)

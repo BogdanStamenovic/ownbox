@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uses, with file:line evidence, and declares them in `ownbox.yaml` without reformatting it.
 - `ownbox push` runs the author loop in one command: validate the manifest, declare and commit
   newly detected dependencies, push, refresh the catalog entry, update the installed copy.
+- Optional dependencies (`optional: true`, `reason:`): asked at install, answers remembered
+  per tool, skipped and listed when non-interactive; `--with NAME`, `--with-optional`, and
+  `ownbox deps NAME --install --optional`. `detect --write` declares programs the code only
+  checks for as optional.
 - `ownbox help dev`: the guide for tool authors. `ownbox --help` points to it.
 - More names mapped across package managers: cmake, wget, rsync, unzip, zstd, pkg-config,
   socat, pandoc, sox, tesseract, yt-dlp, espeak-ng.

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import IO
 
 from . import deps
-from .manifest import Manifest, current_platform
+from .manifest import Dependency, Manifest, current_platform
 from .settings import _atomic_write, config_home, keep_history
 
 # Re-exported for backward compatibility: cli.py and tests import config_home
@@ -484,6 +484,7 @@ def install(
     tool: Manifest,
     destination: Path | None = None,
     approve_commands: Callable[[tuple[str, ...]], bool] | None = None,
+    choose_optional: ChooseOptional | None = None,
 ) -> Path:
     platform_name = current_platform()
     if tool.platforms and platform_name not in [item.casefold() for item in tool.platforms]:
@@ -505,14 +506,14 @@ def install(
     # destination name is known from the manifest, so this needs no checkout.
     for skill_name in skill_dest_paths(tool):
         check_skill_dest(skill_name, target)
-    dep_plan = deps.plan(tool.dependencies)
-    dep_plan.raise_if_unresolved(tool.name)
-    to_approve = dep_plan.display + tool.setup
+    answers: dict = {}
+    work = _dependency_work(tool.name, tool, answers, choose_optional)
+    to_approve = work.display + tool.setup
     if to_approve and approve_commands is not None and not approve_commands(to_approve):
         raise RuntimeError("setup commands were not approved")
     # Dependencies go in before the clone: a missing package is cheaper to report
     # with nothing on disk than with a half-set-up checkout.
-    deps.apply(dep_plan, tool.name)
+    work.apply(tool.name)
     target.parent.mkdir(parents=True, exist_ok=True)
     clone_url = f"https://github.com/{tool.repo}.git"
     if shutil.which("gh"):
@@ -529,6 +530,7 @@ def install(
         "installed_at": datetime.now(timezone.utc).isoformat(),
         "revision": git_revision(target),
         "state": "incomplete",
+        **({"optional": answers["optional"]} if "optional" in answers else {}),
     }
     commit_installation(tool.name, state[tool.name])
 
@@ -702,11 +704,70 @@ def record_history(item: dict, revision: str | None) -> None:
     item["history"] = [entry, *history][:keep]
 
 
-def _dependency_plan(name: str, manifest: Manifest | None) -> deps.Plan:
-    """Plan the incoming revision's dependencies; refuse before touching the checkout."""
-    dep_plan = deps.plan(manifest.dependencies if manifest else ())
-    dep_plan.raise_if_unresolved(name)
-    return dep_plan
+# Asked about optional dependencies that are missing and undecided; returns the
+# names to install, or None when nobody was asked (non-interactive), in which case
+# nothing is recorded and the question comes back on the next interactive run.
+ChooseOptional = Callable[[list[Dependency]], "set[str] | None"]
+
+
+@dataclass
+class DependencyWork:
+    required: deps.Plan
+    optional: deps.Plan
+
+    @property
+    def display(self) -> tuple[str, ...]:
+        return self.required.display + self.optional.display
+
+    def apply(self, name: str) -> None:
+        deps.apply(self.required, name)
+        if not self.optional.steps and not self.optional.unresolved:
+            return
+        # An optional feature that cannot be installed must not fail the install.
+        for dep, reason in self.optional.unresolved:
+            print(f"warning: skipping optional {dep.name}: {reason}", file=sys.stderr)
+        self.optional.unresolved = []
+        try:
+            deps.apply(self.optional, name)
+        except RuntimeError as exc:
+            print(f"warning: optional dependencies not installed: {exc}", file=sys.stderr)
+
+
+def _dependency_work(
+    name: str,
+    manifest: Manifest | None,
+    item: dict,
+    choose_optional: ChooseOptional | None,
+) -> DependencyWork:
+    """Plan required deps (refusing if unresolvable) and the optional ones chosen.
+
+    Answers about optional dependencies are recorded in item["optional"], so an
+    update asks only about ones that are new; a previously accepted one that has
+    gone missing is reinstalled without asking again.
+    """
+    dependencies = manifest.dependencies if manifest else ()
+    required = deps.plan(dependencies)
+    required.raise_if_unresolved(name)
+
+    decided: dict[str, bool] = dict(item.get("optional") or {})
+    missing = deps.missing_optional(dependencies)
+    undecided = [dep for dep in missing if dep.name not in decided]
+    picked = choose_optional(undecided) if (choose_optional and undecided) else None
+    if picked is not None:
+        for dep in undecided:
+            decided[dep.name] = dep.name in picked
+    elif undecided:
+        names = ", ".join(dep.name for dep in undecided)
+        print(
+            f"Skipped optional dependencies of {name}: {names} "
+            f"(install later with 'ownbox deps {name} --install --optional')",
+            file=sys.stderr,
+        )
+    if decided:
+        item["optional"] = decided
+    chosen = frozenset(dep.name for dep in missing if decided.get(dep.name))
+    optional_deps = tuple(dep for dep in dependencies if dep.optional and dep.name in chosen)
+    return DependencyWork(required, deps.plan(optional_deps, chosen))
 
 
 class UpToDate(Exception):
@@ -741,6 +802,7 @@ def update(
     name: str,
     approve_commands: Callable[[tuple[str, ...]], bool] | None = None,
     force: bool = False,
+    choose_optional: ChooseOptional | None = None,
 ) -> Path:
     state = installations()
     installed_name, item = resolve_installation(state, name)
@@ -764,12 +826,12 @@ def update(
     commands: tuple[str, ...] = ()
     if manifest is not None:
         commands = manifest.update or manifest.setup
-    dep_plan = _dependency_plan(installed_name, manifest)
+    work = _dependency_work(installed_name, manifest, item, choose_optional)
 
-    to_approve = dep_plan.display + commands
+    to_approve = work.display + commands
     if to_approve and approve_commands is not None and not approve_commands(to_approve):
         raise RuntimeError("update commands were not approved; checkout was left unchanged")
-    deps.apply(dep_plan, installed_name)
+    work.apply(installed_name)
 
     try:
         _run(
@@ -846,11 +908,12 @@ def rollback(
     if manifest is not None:
         commands = manifest.update or manifest.setup
 
-    dep_plan = _dependency_plan(installed_name, manifest)
-    to_approve = dep_plan.display + commands
+    # Rollback never asks: it restores, and the answers given earlier still stand.
+    work = _dependency_work(installed_name, manifest, item, None)
+    to_approve = work.display + commands
     if to_approve and approve_commands is not None and not approve_commands(to_approve):
         raise RuntimeError("rollback commands were not approved; checkout was left unchanged")
-    deps.apply(dep_plan, installed_name)
+    work.apply(installed_name)
 
     try:
         _run(
