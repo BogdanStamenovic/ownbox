@@ -304,7 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     deps_cmd = sub.add_parser(
         "deps", help="show (or install) the system dependencies a tool declares"
     )
-    deps_cmd.add_argument("name")
+    deps_cmd.add_argument("name", help="tool name, or a path to an ownbox.yaml or its directory")
     deps_cmd.add_argument(
         "--install", action="store_true", help="install whatever is missing now"
     )
@@ -613,7 +613,12 @@ def adopt_self_command(arguments: list[str]) -> int:
 
 
 def dependency_manifest(name: str) -> Manifest:
-    """The installed checkout's manifest if the tool is installed, else the catalog's."""
+    """A manifest path, else the installed checkout's manifest, else the catalog's."""
+    candidate = Path(name)
+    if candidate.is_dir() and (candidate / "ownbox.yaml").is_file():
+        candidate = candidate / "ownbox.yaml"
+    if candidate.is_file() and (os.sep in name or "/" in name or name.endswith(".yaml")):
+        return Manifest.from_path(candidate)
     state = installations()
     try:
         _, item = resolve_installation(state, name)
