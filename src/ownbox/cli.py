@@ -11,13 +11,15 @@ from pathlib import Path
 
 import yaml
 
-from . import __version__
+from . import __version__, deps, pathenv
 from .github import GitHubClient, GitHubError
 from .manifest import Manifest, ManifestError, current_platform
 from .settings import SETTINGS, all_settings, get_setting, save_config, set_setting
 from .store import (
+    SELF_NAME,
     Catalog,
     UpToDate,
+    adopt_self,
     bin_home,
     config_home,
     install,
@@ -50,6 +52,8 @@ TOP_LEVEL_COMMANDS = {
     "doctor",
     "set",
     "settings",
+    "deps",
+    "self-update",
 }
 
 
@@ -124,6 +128,8 @@ def confirm_setup(tool: Manifest, assume_yes: bool) -> bool:
 def print_manifest_details(tool: Manifest) -> None:
     if tool.tags:
         print(f"Tags: {', '.join(tool.tags)}")
+    if tool.dependencies:
+        print(f"Dependencies: {', '.join(dep.name for dep in tool.dependencies)}")
     if tool.platforms:
         print(f"Platforms: {', '.join(tool.platforms)}")
     for label, commands in (
@@ -290,7 +296,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="checkout-relative path to a skill directory to install; repeat as needed",
     )
 
-    sub.add_parser("doctor", help="check local dependencies and GitHub login")
+    doctor = sub.add_parser("doctor", help="check local dependencies and GitHub login")
+    doctor.add_argument(
+        "--fix", action="store_true", help="put the launcher directory on PATH if it is not"
+    )
+
+    deps_cmd = sub.add_parser(
+        "deps", help="show (or install) the system dependencies a tool declares"
+    )
+    deps_cmd.add_argument("name")
+    deps_cmd.add_argument(
+        "--install", action="store_true", help="install whatever is missing now"
+    )
+    deps_cmd.add_argument("-y", "--yes", action="store_true", help="approve install commands")
+
+    self_update = sub.add_parser("self-update", help="update Ownbox itself")
+    self_update.add_argument("-y", "--yes", action="store_true", help="approve update commands")
+    self_update.add_argument(
+        "--force", action="store_true", help="rerun the update steps even if unchanged"
+    )
     return parser
 
 
@@ -339,6 +363,8 @@ def print_settings() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args[:1] == ["_adopt-self"]:
+        return adopt_self_command(raw_args[1:])
     if raw_args and not raw_args[0].startswith("-") and raw_args[0] not in TOP_LEVEL_COMMANDS:
         return dispatch_tool(raw_args[0], raw_args[1:])
     args = build_parser().parse_args(raw_args)
@@ -358,18 +384,25 @@ def main(argv: list[str] | None = None) -> int:
             print_manifest_details(tool)
         elif args.command in {"install", "add"}:
             tool = get_catalog().get(args.name)
-            if not confirm_setup(tool, args.yes):
-                return 2
-            target = install(tool, args.path)
+            answers: list[bool] = []
+
+            def approve(commands: tuple[str, ...]) -> bool:
+                answers.append(confirm_commands(tool.name, "setup", commands, args.yes))
+                return answers[-1]
+
+            try:
+                target = install(tool, args.path, approve_commands=approve)
+            except RuntimeError:
+                if answers and not answers[-1]:
+                    return 2
+                raise
             print(f"Installed {tool.name} at {target}")
             for name in tool.entry_commands():
                 print(f"Command: {launcher_path(name)}")
             for name, dest in skill_dest_paths(tool).items():
                 print(f"Skill: {name} -> {dest}")
-            if tool.entry_commands() and str(bin_home()) not in os.environ.get("PATH", "").split(
-                os.pathsep
-            ):
-                print(f"Add {bin_home()} to PATH to invoke '{tool.name}' directly.")
+            if tool.entry_commands():
+                report_path_change()
         elif args.command in {"uninstall", "remove"}:
             target = uninstall(
                 args.name,
@@ -403,6 +436,42 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{exc} (nothing to do; --force reruns the update steps)")
                 return 0
             print(f"Updated {args.name} at {target}")
+        elif args.command == "self-update":
+            state = installations()
+            if SELF_NAME not in state:
+                raise RuntimeError(
+                    "this Ownbox was not installed by its installer, so it cannot update "
+                    "itself; rerun install.sh (or install.ps1 on Windows) to switch over"
+                )
+            try:
+                target = update(
+                    SELF_NAME,
+                    approve_commands=lambda commands: confirm_commands(
+                        SELF_NAME, "update", commands, args.yes
+                    ),
+                    force=args.force,
+                )
+            except UpToDate as exc:
+                print(f"{exc} (nothing to do)")
+                return 0
+            print(f"Updated Ownbox at {target}")
+        elif args.command == "deps":
+            tool = dependency_manifest(args.name)
+            if not tool.dependencies:
+                print(f"{tool.name} declares no system dependencies.")
+                return 0
+            for line in deps.status_lines(tool.dependencies):
+                print(line)
+            if args.install:
+                dep_plan = deps.plan(tool.dependencies)
+                dep_plan.raise_if_unresolved(tool.name)
+                if not dep_plan.steps:
+                    print("Nothing to install.")
+                    return 0
+                if not confirm_commands(tool.name, "dependency", dep_plan.display, args.yes):
+                    return 2
+                deps.apply(dep_plan, tool.name)
+                print("Dependencies satisfied.")
         elif args.command == "update-all":
             return run_update_all(args.yes)
         elif args.command == "rollback":
@@ -455,8 +524,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "doctor":
             print(f"git: {'ok' if shutil.which('git') else 'missing'}")
             print(f"gh:  {'ok' if shutil.which('gh') else 'missing (public repos only)'}")
-            on_path = str(bin_home()) in os.environ.get("PATH", "").split(os.pathsep)
+            manager = deps.detect_manager()
+            print(f"package manager: {manager.name if manager else 'none found'}")
+            if args.fix:
+                report_path_change()
+            on_path = pathenv.on_current_path(bin_home())
             print(f"command directory: {bin_home()} ({'on PATH' if on_path else 'not on PATH'})")
+            if not on_path and not args.fix:
+                print("  run 'ownbox doctor --fix' to add it")
             try:
                 user = GitHubClient().current_user()
                 print(f"GitHub login: {user}")
@@ -508,6 +583,43 @@ def resolve_entry_executable(command: str, checkout: Path) -> str:
         else shlex_quote(resolved)
     )
     return command[: match.start()] + quoted + command[match.end() :]
+
+
+def report_path_change() -> None:
+    try:
+        message = pathenv.ensure(bin_home())
+    except OSError as exc:
+        print(f"Could not add {bin_home()} to PATH ({exc}); add it yourself.", file=sys.stderr)
+        return
+    if message:
+        print(message[0].upper() + message[1:] + ".")
+    elif not pathenv.on_current_path(bin_home()):
+        print(f"Add {bin_home()} to PATH to run installed tools directly.")
+
+
+def adopt_self_command(arguments: list[str]) -> int:
+    """Hidden entry point for install.sh / install.ps1: `_adopt-self CHECKOUT REPO`."""
+    if len(arguments) != 2:
+        print("usage: ownbox _adopt-self CHECKOUT OWNER/REPO", file=sys.stderr)
+        return 2
+    try:
+        launcher = adopt_self(Path(arguments[0]), arguments[1])
+    except (RuntimeError, OSError) as exc:
+        print(f"error: {error_message(exc)}", file=sys.stderr)
+        return 1
+    print(f"Ownbox launcher: {launcher}")
+    report_path_change()
+    return 0
+
+
+def dependency_manifest(name: str) -> Manifest:
+    """The installed checkout's manifest if the tool is installed, else the catalog's."""
+    state = installations()
+    try:
+        _, item = resolve_installation(state, name)
+    except (KeyError, RuntimeError):
+        return get_catalog().get(name)
+    return Manifest.from_path(Path(item["path"]) / "ownbox.yaml", item["repo"])
 
 
 def installed_tool(name: str) -> tuple[str, dict]:

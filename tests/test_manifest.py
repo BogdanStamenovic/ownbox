@@ -194,7 +194,7 @@ def test_rejects_unknown_install_key():
 def test_own_ownbox_yaml_still_parses():
     path = Path(__file__).resolve().parent.parent / "ownbox.yaml"
     manifest = Manifest.from_path(path, "BogdanStamenovic/ownbox")
-    assert manifest.name == "ownbox-dev"
+    assert manifest.name == "ownbox"
     assert manifest.platforms == ("linux", "darwin", "windows")
 
 

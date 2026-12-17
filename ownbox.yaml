@@ -1,5 +1,5 @@
 schema: 1
-name: ownbox-dev
+name: ownbox
 description: Find, install, and update your own tools from GitHub.
 homepage: https://github.com/BogdanStamenovic/ownbox
 tags: [cli, github, developer-tools, python]
@@ -21,6 +21,6 @@ install:
     windows: ['.venv\Scripts\python.exe -m pip install -e .']
   remove: []
 command:
-  linux: .venv/bin/ownbox
-  darwin: .venv/bin/ownbox
-  windows: '.venv\Scripts\ownbox.exe'
+  linux: .venv/bin/python -m ownbox
+  darwin: .venv/bin/python -m ownbox
+  windows: '.venv\Scripts\python.exe -m ownbox'

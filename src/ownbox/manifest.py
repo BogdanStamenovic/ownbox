@@ -28,12 +28,18 @@ TOP_LEVEL_KEYS = {
     "skill",
     "tags",
     "homepage",
+    "dependencies",
     # Present when parsing the local cache index written by to_dict(), where
     # each tool entry carries its own "repo" alongside the manifest fields.
     "repo",
 }
 
 INSTALL_KEYS = {"setup", "update", "remove", "platforms"}
+
+DEPENDENCY_KEYS = {"name", "command", "check", "packages", "platforms"}
+
+# Package managers a dependency's `packages:` may name; deps.py knows how to drive each.
+PACKAGE_MANAGERS = {"apt", "dnf", "pacman", "zypper", "apk", "brew", "winget", "scoop", "choco"}
 
 
 def check_unknown_keys(data: dict[str, Any], allowed: set[str], label: str) -> None:
@@ -96,6 +102,110 @@ def normalize_skills(raw: Any) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
+class Dependency:
+    """A system dependency: probed first, installed through the package manager if missing.
+
+    `packages` maps a package manager to the packages that provide this dependency;
+    an empty tuple is never stored, and None means "not available through it".
+    `check` is a shell command already resolved for this platform; exit 0 means
+    satisfied. Without it, the dependency is satisfied when `command` (default:
+    the name) is on PATH.
+    """
+
+    name: str
+    command: str | None = None
+    check: str | None = None
+    packages: dict[str, tuple[str, ...] | None] = field(default_factory=dict)
+    platforms: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any] | str:
+        if not (self.command or self.check or self.packages or self.platforms):
+            return self.name
+        result: dict[str, Any] = {"name": self.name}
+        if self.command:
+            result["command"] = self.command
+        if self.check:
+            result["check"] = self.check
+        if self.packages:
+            result["packages"] = {
+                manager: None if names is None else list(names)
+                for manager, names in self.packages.items()
+            }
+        if self.platforms:
+            result["platforms"] = list(self.platforms)
+        return result
+
+
+def normalize_dependencies(raw: Any) -> tuple[Dependency, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ManifestError("dependencies must be a list")
+    result: list[Dependency] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw):
+        label = f"dependencies[{index}]"
+        if isinstance(item, str):
+            item = {"name": item}
+        if not isinstance(item, dict):
+            raise ManifestError(f"{label} must be a name or an object")
+        check_unknown_keys(item, DEPENDENCY_KEYS, label)
+        name = item.get("name")
+        if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name):
+            raise ManifestError(f"{label}.name must be a package-like name")
+        if name in seen:
+            raise ManifestError(f"dependency {name!r} is listed twice")
+        seen.add(name)
+        label = f"dependency {name!r}"
+
+        command = platform_value(item.get("command"), f"{label} command")
+        if command is not None and (not isinstance(command, str) or not command.strip()):
+            raise ManifestError(f"{label} command must be an executable name")
+        check = platform_value(item.get("check"), f"{label} check")
+        if check is not None and (not isinstance(check, str) or not check.strip()):
+            raise ManifestError(f"{label} check must be a shell command")
+
+        raw_packages = item.get("packages") or {}
+        if not isinstance(raw_packages, dict):
+            raise ManifestError(f"{label} packages must map package managers to package names")
+        check_unknown_keys(raw_packages, PACKAGE_MANAGERS, f"{label} packages")
+        packages: dict[str, tuple[str, ...] | None] = {}
+        for manager, value in raw_packages.items():
+            if value is None:
+                packages[manager] = None
+                continue
+            values = [value] if isinstance(value, str) else value
+            if (
+                not isinstance(values, list)
+                or not values
+                or not all(isinstance(v, str) and v.strip() for v in values)
+            ):
+                raise ManifestError(
+                    f"{label} packages.{manager} must be a package name, a list, or null"
+                )
+            packages[manager] = tuple(v.strip() for v in values)
+
+        platforms = item.get("platforms") or []
+        if not isinstance(platforms, list) or not all(isinstance(v, str) for v in platforms):
+            raise ManifestError(f"{label} platforms must be a list of strings")
+        platforms = [v.casefold() for v in platforms]
+        invalid = sorted(set(platforms) - SUPPORTED_PLATFORMS)
+        if invalid:
+            raise ManifestError(f"{label} platforms has unsupported value(s): {', '.join(invalid)}")
+
+        result.append(
+            Dependency(
+                name=name,
+                command=command.strip() if command else None,
+                check=check.strip() if check else None,
+                packages=packages,
+                platforms=tuple(platforms),
+            )
+        )
+    return tuple(result)
+
+
+@dataclass(frozen=True)
 class Manifest:
     name: str
     description: str
@@ -108,6 +218,7 @@ class Manifest:
     commands: dict[str, str] = field(default_factory=dict)
     command: str | None = None
     skills: tuple[str, ...] = ()
+    dependencies: tuple[Dependency, ...] = ()
     schema: int = 1
     homepage: str | None = None
 
@@ -212,6 +323,7 @@ class Manifest:
             commands=commands,
             command=command.strip() if command else None,
             skills=normalize_skills(data.get("skill")),
+            dependencies=normalize_dependencies(data.get("dependencies")),
             homepage=data.get("homepage"),
         )
 
@@ -236,6 +348,8 @@ class Manifest:
             result["skill"] = list(self.skills)
         if self.homepage:
             result["homepage"] = self.homepage
+        if self.dependencies:
+            result["dependencies"] = [dep.to_dict() for dep in self.dependencies]
         return result
 
     def entry_commands(self) -> dict[str, str]:
