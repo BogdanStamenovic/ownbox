@@ -36,6 +36,8 @@ def repo(tmp_path):
         "NAME = 'sox'  # no process spawned on this line\n",
     )
     write(root / "tests/test_x.py", "subprocess.run(['pandoc'])\n")
+    write(root / "bench/gpu.sh", "#!/bin/sh\nrsync -a a b\n")
+    write(root / "scripts/dev/e2e.sh", "#!/bin/sh\nmake all\n")
     return root
 
 
@@ -47,6 +49,8 @@ def test_detect_finds_used_programs_with_evidence(repo):
     assert [f.name for f in report.maybe] == ["tmux"]
     assert [f.name for f in report.optional] == ["tmux"]
     assert "pandoc" not in report.findings  # tests/ is skipped
+    assert "rsync" not in report.findings  # bench/ is skipped
+    assert "make" not in report.findings  # dev/ is skipped, however deep
     assert "sox" not in report.findings  # quoted, but nothing runs it
 
 

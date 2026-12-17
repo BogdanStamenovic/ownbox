@@ -40,8 +40,10 @@ EXECUTABLES = {name: name for name in KNOWN} | ALIASES
 # git is how Ownbox got the checkout in the first place; declaring it is noise.
 IMPLICIT = {"git"}
 
-# Where a dependency of the *installed tool* cannot be: tests, build output,
-# vendored code, virtual environments.
+# Where a dependency of the *installed tool* cannot be: tests, benchmarks, dev-only
+# scripts, build output, vendored code, virtual environments. The bench/dev/e2e/testbed
+# names came from a pass over 61 real repos (2026-12-18), where they were the main
+# source of false "required" findings (make, rsync, curl only used by a dev script).
 SKIP_DIRS = {
     ".git",
     ".venv",
@@ -56,6 +58,13 @@ SKIP_DIRS = {
     "third_party",
     "tests",
     "test",
+    "testbed",
+    "e2e",
+    "wiretest",
+    "fixtures",
+    "bench",
+    "benchmarks",
+    "dev",
     "spec",
     "examples",
     "docs",

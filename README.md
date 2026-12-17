@@ -279,7 +279,7 @@ new        python       pyproject.toml
 Evidence is a project file at the root (`pyproject.toml` → python, `package.json` → node,
 `go.mod` → go, `Cargo.toml` → cargo), a program in a lifecycle or entry command, a command
 position in a shell script, or a quoted program name on a line that starts a process in
-Python, JS/TS, Go or Rust. `tests/`, `docs/`, `examples/`, virtual environments and vendored
+Python, JS/TS, Go or Rust. `tests/`, `bench/`, `dev/`, `e2e/`, `testbed/`, `fixtures/`, `docs/`, `examples/`, virtual environments and vendored
 code are skipped. Only programs Ownbox already maps to every package manager are proposed,
 because a false positive installs a package on every machine that installs the tool.
 A program the code only looks up (`shutil.which`, `exec.LookPath`) guards an optional feature, so
