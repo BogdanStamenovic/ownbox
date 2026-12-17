@@ -67,11 +67,18 @@ jobs:
           sh install.sh --dry-run
           test ! -e "$HOME/.local/share/ownbox/tools/ownbox"
       - name: Install
-        run: sh install.sh
-      - name: A fresh login shell finds ownbox
+        # Runners already have ~/.local/bin on PATH, which would make Ownbox
+        # (correctly) leave the dotfiles alone; a fresh machine does not.
         run: |
-          env -i HOME="$HOME" PATH=/usr/bin:/bin bash -lc 'command -v ownbox && ownbox --version'
-          env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -ic 'command -v ownbox' || true
+          PATH=$(printf %s "$PATH" | tr : '\n' | grep -vx "$HOME/.local/bin" | paste -sd: -)
+          sh install.sh
+          cat "$HOME/.profile"
+          grep -c 'added by ownbox' "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc" 2>/dev/null | tee /tmp/marks
+      - name: Fresh shells find ownbox
+        run: |
+          env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v ownbox && ownbox --version'
+          env -i HOME="$HOME" PATH=/usr/bin:/bin bash -ic 'command -v ownbox'
+          if command -v zsh >/dev/null; then env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -ic 'command -v ownbox'; fi
       - name: Doctor, list, deps
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -82,8 +89,9 @@ jobs:
           command -v xh
       - name: Rerun is an in-place upgrade
         run: |
+          PATH=$(printf %s "$PATH" | tr : '\n' | grep -vx "$HOME/.local/bin" | paste -sd: -)
           sh install.sh
-          test "$(grep -c 'added by ownbox' "$HOME/.profile")" = 1
+          grep -c 'added by ownbox' "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc" 2>/dev/null | diff /tmp/marks -
       - name: Self-update
         run: |
           export PATH="$HOME/.local/bin:$PATH"

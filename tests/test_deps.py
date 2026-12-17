@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,8 @@ def linux(monkeypatch):
     monkeypatch.setattr("ownbox.deps.current_platform", lambda: "linux")
     monkeypatch.setattr("ownbox.manifest.current_platform", lambda: "linux")
     monkeypatch.delenv("OWNBOX_PACKAGE_MANAGER", raising=False)
+    # GitHub's Ubuntu runners ship Linuxbrew, which would otherwise be detected.
+    monkeypatch.setattr("ownbox.deps.BREW_LOCATIONS", ())
 
 
 def fake_which(present):
@@ -312,7 +315,7 @@ def test_posix_path_block_actually_works_in_sh(tmp_path, monkeypatch):
 def test_ensure_leaves_dotfiles_alone_when_already_on_path(tmp_path, monkeypatch):
     monkeypatch.setattr("ownbox.pathenv.current_platform", lambda: "linux")
     monkeypatch.delenv("OWNBOX_NO_MODIFY_PATH", raising=False)
-    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{':'}/usr/bin")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}/usr/bin")
     monkeypatch.setattr(
         "ownbox.pathenv.ensure_posix", lambda directory: pytest.fail("touched dotfiles")
     )
