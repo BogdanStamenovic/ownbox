@@ -253,6 +253,52 @@ ownbox deps TOOL --install    # install what is missing now
 ownbox deps ./ownbox.yaml     # check a manifest you are writing
 ```
 
+### Detecting dependencies
+
+`ownbox detect` reads a repository and proposes the system packages its code uses, each with
+the `file:line` that shows it:
+
+```text
+$ ownbox detect ~/data/morning-brief
+new        espeak-ng    src/morning_brief/cli.py:116, src/morning_brief/voice.py:67
+new        ffmpeg       src/morning_brief/cli.py:113, src/morning_brief/media.py:84, ...
+new        python       pyproject.toml
+```
+
+Evidence is a project file at the root (`pyproject.toml` → python, `package.json` → node,
+`go.mod` → go, `Cargo.toml` → cargo), a program in a lifecycle or entry command, a command
+position in a shell script, or a quoted program name on a line that starts a process in
+Python, JS/TS, Go or Rust. `tests/`, `docs/`, `examples/`, virtual environments and vendored
+code are skipped. Only programs Ownbox already maps to every package manager are proposed,
+because a false positive installs a package on every machine that installs the tool.
+"maybe" findings (a program only looked up with `shutil.which`, or a `uv.lock`) are shown but
+never written. `ownbox detect --write` adds the new ones to `ownbox.yaml` as text, so comments
+and key order survive; it never removes anything.
+
+## Publishing changes: `ownbox push`
+
+Run in a tool's repository after committing a change:
+
+```bash
+ownbox push              # or: ownbox push --dry-run
+```
+
+1. validates `ownbox.yaml`;
+2. runs `detect` and commits newly found dependencies to `ownbox.yaml` (only if you have no
+   uncommitted edits of your own in that file; otherwise it writes them and stops for you to
+   review);
+3. `git push` (setting the upstream on a new branch), warning about uncommitted changes that
+   are therefore not included;
+4. on the default branch only: refreshes that repository's catalog entry and, if the tool is
+   installed on this machine, runs `ownbox update` on it.
+
+`--no-detect` skips step 2, `--no-update` the installed-copy update, `--yes` approves its update
+commands. Pushing to GitHub is the one step that is not undoable, so `--dry-run` shows the
+whole plan first.
+
+`ownbox help dev` prints the full guide for tool authors: the manifest, the lifecycle contract,
+dependencies, and a checklist for a new tool.
+
 Commit the file to the repository's default branch and run `ownbox sync`. The repository was
 already searchable; its new setup and entry command will now be available. No change to a central
 registry is needed.
@@ -420,6 +466,12 @@ example, an unknown owner or a network failure reaching `api.github.com`). Re-ru
 - **Old distributions.** Where the system Python is older than 3.10 and the package manager
   offers nothing newer under a name Ownbox knows (Ubuntu 20.04, Debian 11), the installer
   stops and says so instead of building Python itself.
+- **Detection is a screen, not a proof.** It finds programs started with a literal name; one
+  built from a variable, or needed only by a library the tool imports (a Python package that
+  shells out to ffmpeg), is missed. A shared library with no executable (libcamera, a `-dev`
+  package) is never detected and must be declared by hand.
+- **`ownbox push` is GitHub-and-default-branch shaped.** A non-GitHub remote or another branch
+  is pushed, but the catalog and installed copy are left alone.
 - **Dependency checks are presence checks.** Without a `check:`, "satisfied" means the
   executable is on `PATH`, whatever its version.
 - **No uninstalling of dependencies.** `ownbox uninstall` never removes system packages, since

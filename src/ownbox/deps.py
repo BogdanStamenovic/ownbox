@@ -178,6 +178,22 @@ KNOWN: dict[str, dict[str, Any]] = {
     },
     "tmux": {"winget": None, "scoop": None, "choco": None},
     "make": {"winget": "GnuWin32.Make"},
+    "cmake": {"winget": "Kitware.CMake"},
+    "wget": {"winget": "JernejSimoncic.Wget"},
+    "rsync": {"winget": None, "scoop": None},
+    "unzip": {"winget": None},
+    "zstd": {"winget": "Meta.Zstandard"},
+    "pkg-config": {"dnf": "pkgconf-pkg-config", "winget": None, "scoop": "pkg-config"},
+    "socat": {"winget": None, "scoop": None},
+    "pandoc": {"winget": "JohnMacFarlane.Pandoc"},
+    "sox": {"winget": "ChrisBagwell.SoX"},
+    "tesseract": {
+        "apt": "tesseract-ocr",
+        "zypper": "tesseract-ocr",
+        "winget": "UB-Mannheim.TesseractOCR",
+    },
+    "yt-dlp": {"winget": "yt-dlp.yt-dlp"},
+    "espeak-ng": {"winget": None, "scoop": None},
 }
 
 

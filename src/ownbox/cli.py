@@ -11,9 +11,11 @@ from pathlib import Path
 
 import yaml
 
-from . import __version__, deps, pathenv
+from . import __version__, deps, detect, pathenv
 from .github import GitHubClient, GitHubError
+from .help import TOPICS
 from .manifest import Manifest, ManifestError, current_platform
+from .push import PushOptions, push
 from .settings import SETTINGS, all_settings, get_setting, save_config, set_setting
 from .store import (
     SELF_NAME,
@@ -54,6 +56,9 @@ TOP_LEVEL_COMMANDS = {
     "settings",
     "deps",
     "self-update",
+    "detect",
+    "push",
+    "help",
 }
 
 
@@ -192,7 +197,11 @@ def error_message(exc: BaseException) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="ownbox", description="Your personal GitHub tool shelf")
+    parser = argparse.ArgumentParser(
+        prog="ownbox",
+        description="Your personal GitHub tool shelf",
+        epilog="Making a repository installable? Read 'ownbox help dev'.",
+    )
     parser.add_argument("--version", action="version", version=f"ownbox {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -309,6 +318,31 @@ def build_parser() -> argparse.ArgumentParser:
         "--install", action="store_true", help="install whatever is missing now"
     )
     deps_cmd.add_argument("-y", "--yes", action="store_true", help="approve install commands")
+
+    detect_cmd = sub.add_parser(
+        "detect", help="find the system packages a repository's code uses"
+    )
+    detect_cmd.add_argument("path", nargs="?", default=".", type=Path)
+    detect_cmd.add_argument(
+        "--write", action="store_true", help="add newly detected ones to ownbox.yaml"
+    )
+
+    push_cmd = sub.add_parser(
+        "push",
+        help="author loop: validate, declare deps, git push, refresh catalog, update installed copy",
+    )
+    push_cmd.add_argument("path", nargs="?", default=".", type=Path)
+    push_cmd.add_argument("-n", "--dry-run", action="store_true", help="show the steps only")
+    push_cmd.add_argument("-y", "--yes", action="store_true", help="approve update commands")
+    push_cmd.add_argument(
+        "--no-update", action="store_true", help="do not update the installed copy"
+    )
+    push_cmd.add_argument(
+        "--no-detect", action="store_true", help="skip dependency detection"
+    )
+
+    help_cmd = sub.add_parser("help", help="show help; 'ownbox help dev' for tool authors")
+    help_cmd.add_argument("topic", nargs="?", choices=sorted(TOPICS))
 
     self_update = sub.add_parser("self-update", help="update Ownbox itself")
     self_update.add_argument("-y", "--yes", action="store_true", help="approve update commands")
@@ -472,6 +506,42 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 deps.apply(dep_plan, tool.name)
                 print("Dependencies satisfied.")
+        elif args.command == "help":
+            if args.topic:
+                print(TOPICS[args.topic], end="")
+            else:
+                build_parser().print_help()
+        elif args.command == "detect":
+            root = args.path.resolve()
+            manifest_path = root / "ownbox.yaml"
+            manifest = Manifest.from_path(manifest_path) if manifest_path.is_file() else None
+            report = detect.detect(root, manifest)
+            for name in sorted(report.declared & set(report.findings)):
+                print(f"declared   {name}")
+            for finding in report.new:
+                print(f"new        {finding.name:<12} {', '.join(finding.evidence)}")
+            for finding in report.maybe:
+                print(f"maybe      {finding.name:<12} {', '.join(finding.evidence)}  (weak evidence: only checked for, or a lockfile)")
+            if not report.findings:
+                print("No system dependencies detected.")
+            if args.write:
+                if manifest is None:
+                    raise RuntimeError(f"no ownbox.yaml in {root}; run 'ownbox init' first")
+                names = [finding.name for finding in report.new]
+                if detect.write_dependencies(manifest_path, names):
+                    print(f"Added to {manifest_path}: {', '.join(names)}")
+                else:
+                    print("ownbox.yaml already declares everything detected.")
+        elif args.command == "push":
+            return push(
+                args.path,
+                PushOptions(
+                    dry_run=args.dry_run,
+                    detect_deps=not args.no_detect,
+                    update_installed=not args.no_update,
+                ),
+                approve=lambda commands: confirm_commands("push", "update", commands, args.yes),
+            )
         elif args.command == "update-all":
             return run_update_all(args.yes)
         elif args.command == "rollback":

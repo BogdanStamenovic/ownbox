@@ -1,5 +1,8 @@
 # Working with Ownbox tools
 
+Read `ownbox help dev` first: it is the full contract for making a repository installable.
+After every change to a tool, `ownbox push` publishes it and updates the installed copy.
+
 ## Register a tool
 
 Every repository in the configured GitHub account is searchable. To make a repository
