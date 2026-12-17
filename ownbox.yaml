@@ -24,3 +24,9 @@ command:
   linux: .venv/bin/python -m ownbox
   darwin: .venv/bin/python -m ownbox
   windows: '.venv\Scripts\python.exe -m ownbox'
+
+dependencies:
+  - python
+  - name: gh
+    optional: true
+    reason: clones through your gh login, so private repositories install too (public ones work without it)
