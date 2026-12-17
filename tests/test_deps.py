@@ -242,6 +242,7 @@ def test_apply_reports_failing_command(linux, monkeypatch):
 
 def test_install_refuses_unresolvable_dependency_before_cloning(tmp_path, monkeypatch, linux):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("OWNBOX_BIN_DIR", str(tmp_path / "bin"))
     monkeypatch.setattr("ownbox.deps.shutil.which", fake_which(set()))
     cloned = []
@@ -258,6 +259,7 @@ def test_install_refuses_unresolvable_dependency_before_cloning(tmp_path, monkey
 
 def test_install_shows_dependency_steps_in_the_approval(tmp_path, monkeypatch, linux):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("OWNBOX_BIN_DIR", str(tmp_path / "bin"))
     monkeypatch.setattr("ownbox.deps.shutil.which", fake_which({"apt-get"}))
     monkeypatch.setattr("ownbox.deps.os.geteuid", lambda: 0, raising=False)
@@ -333,6 +335,7 @@ def test_ensure_honours_opt_out(tmp_path, monkeypatch):
 
 def test_adopt_self_records_entry_and_writes_direct_launcher(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("OWNBOX_BIN_DIR", str(tmp_path / "bin"))
     monkeypatch.setattr("ownbox.store.current_platform", lambda: "linux")
     revisions = iter(["aaa", "bbb"])
@@ -354,6 +357,7 @@ def test_adopt_self_records_entry_and_writes_direct_launcher(tmp_path, monkeypat
 
 def test_adopt_self_refuses_foreign_launcher(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("OWNBOX_BIN_DIR", str(tmp_path / "bin"))
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/ownbox").write_text("#!/pipx/venvs/ownbox/bin/python\n")
@@ -407,6 +411,7 @@ def test_plan_ignores_unchosen_optional(linux, monkeypatch):
 @pytest.fixture
 def optional_env(tmp_path, monkeypatch, linux):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("OWNBOX_BIN_DIR", str(tmp_path / "bin"))
     present = {"apk"}
     monkeypatch.setattr("ownbox.deps.shutil.which", lambda n: n if n in present else None)
