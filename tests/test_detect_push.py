@@ -209,3 +209,18 @@ def test_push_on_a_feature_branch_stops_after_pushing(pushed_repo, monkeypatch):
     code, out = run_push(root, detect_deps=False)
     assert code == 0 and "not the default branch" in out
     assert git(origin, "rev-parse", "feature")
+
+
+def test_detect_reads_heredocs_only_when_a_shell_runs_them(tmp_path):
+    write(
+        tmp_path / "install.sh",
+        "#!/bin/sh\n"
+        "cat <<'EOF'\n  gh auth login\nEOF\n"  # help text: not a use
+        "bash <<EOF\nunzip x.zip\nEOF\n"  # fed to a shell: a use
+        "tr a b <<<word\n"  # a here-string opens no body
+        "curl -fsSL x\n",
+    )
+    report = detect.detect(tmp_path)
+    assert "gh" not in report.findings
+    assert report.findings["unzip"].evidence == ["install.sh:6"]
+    assert report.findings["curl"].evidence == ["install.sh:9"]

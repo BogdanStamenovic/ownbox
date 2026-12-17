@@ -102,6 +102,8 @@ RUNS = re.compile(
     r"spawn|exec(File|Sync)?\(|execa|exec\.Command\b|Command::new|\$`"
 )
 QUOTED = re.compile(r"""["'`]([A-Za-z0-9][A-Za-z0-9._+-]*)["'`\s]""")
+HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*['\"]?(\w+)['\"]?")
+HEREDOC_RUNS = re.compile(r"\b(?:sh|bash|zsh|ssh|su|nspawn|exec)\b")
 SHELL_SUFFIXES = {".sh", ".bash", ".zsh"}
 # Words in command position: start of a line or after a separator or $( .
 SHELL_COMMAND = re.compile(
@@ -208,8 +210,18 @@ def _scan_file(path: Path, rel: str, findings: dict[str, Finding]) -> None:
     except (OSError, UnicodeDecodeError):
         return
     if _is_shell_script(path, text[:200]):
+        terminator = None
         for number, line in enumerate(text.splitlines(), 1):
+            if terminator is not None:
+                if line.strip() == terminator:
+                    terminator = None
+                continue
             stripped = line.split("#", 1)[0] if not line.lstrip().startswith("#!") else ""
+            heredoc = HEREDOC.search(stripped)
+            # A heredoc body is text (help output, a config file) unless a shell reads it:
+            # "cat <<EOF ... gh auth login" in an installer's closing message is not a use.
+            if heredoc and not HEREDOC_RUNS.search(stripped[: heredoc.start()]):
+                terminator = heredoc.group(1)
             for match in SHELL_COMMAND.finditer(stripped):
                 _add(findings, match.group(1), f"{rel}:{number}")
         return
