@@ -37,3 +37,4 @@ dependencies:
   - name: gh
     optional: true
     reason: clones through your gh login, so private repositories install too (public ones work without it)
+  - curl
