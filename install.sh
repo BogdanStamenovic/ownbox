@@ -18,6 +18,7 @@
 #   OWNBOX_BIN_DIR         launcher directory (default ~/.local/bin)
 #   OWNBOX_NO_MODIFY_PATH  set to 1 to leave shell startup files alone
 #   OWNBOX_NO_COMPLETION   set to 1 to skip tab completion
+#   OWNBOX_NO_ROOT_COMMANDS  set to 1 to not link commands into /usr/local/bin for sudo
 #   OWNBOX_NO_GH           set to 1 to skip installing the GitHub CLI
 
 set -eu
@@ -34,7 +35,7 @@ for arg in "$@"; do
     case $arg in
         --dry-run | -n) DRY_RUN=1 ;;
         -h | --help)
-            sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
+            sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)

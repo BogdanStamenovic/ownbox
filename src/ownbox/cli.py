@@ -11,8 +11,8 @@ from pathlib import Path
 
 import yaml
 
-from . import __version__, completion, deps, detect, pathenv
-from .complete import load_spec
+from . import __version__, completion, deps, detect, pathenv, superuser
+from .complete import LAUNCHER_VERBS, load_spec
 from .github import GitHubClient, GitHubError
 from .help import TOPICS
 from .manifest import Manifest, ManifestError, current_platform
@@ -33,6 +33,7 @@ from .store import (
     resolve_installation,
     rollback,
     skill_dest_paths,
+    sync_root_links,
     uninstall,
     update,
 )
@@ -314,7 +315,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument(
         "--fix",
         action="store_true",
-        help="put the launcher directory on PATH and set up tab completion if they are not",
+        help="set up PATH, tab completion and commands under sudo where missing",
     )
 
     completions_cmd = sub.add_parser(
@@ -425,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
         return adopt_self_command(raw_args[1:])
     if raw_args and not raw_args[0].startswith("-") and raw_args[0] not in TOP_LEVEL_COMMANDS:
         return dispatch_tool(raw_args[0], raw_args[1:])
+    if raw_args[:1] != ["run"]:
+        superuser.become_owner()
     args = build_parser().parse_args(raw_args)
     try:
         if args.command == "sync":
@@ -643,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
             manager = deps.detect_manager()
             print(f"package manager: {manager.name if manager else 'none found'}")
             if args.fix:
-                refresh_shells()
+                refresh_shells(ask=sys.stdin.isatty())
             on_path = pathenv.on_current_path(bin_home())
             print(f"command directory: {bin_home()} ({'on PATH' if on_path else 'not on PATH'})")
             if not on_path and not args.fix:
@@ -756,13 +759,14 @@ def report_shell_changes() -> None:
         print(f"Added tab completion to {files}; new terminals have it.")
 
 
-def refresh_shells(tools: list[str] | None = None) -> None:
+def refresh_shells(tools: list[str] | None = None, ask: bool = False) -> None:
     # Part of Ownbox's own update, so opting out must not turn it into a failure.
     if completion.disabled():
         print("OWNBOX_NO_COMPLETION is set; tab completion left alone.", file=sys.stderr)
     else:
         completion.refresh(tools)
     report_shell_changes()
+    sync_root_links(ask)
 
 
 def completions_command(names: list[str], refresh: bool) -> int:
@@ -801,6 +805,7 @@ def adopt_self_command(arguments: list[str]) -> int:
     # Covers tools installed before Ownbox had completion, not only Ownbox itself.
     completion.sync_all()
     report_shell_changes()
+    sync_root_links()
     return 0
 
 
@@ -834,6 +839,8 @@ def installed_tool(name: str) -> tuple[str, dict]:
 
 
 def dispatch_tool(name: str, arguments: list[str]) -> int:
+    if arguments and arguments[0] in LAUNCHER_VERBS:
+        superuser.become_owner()
     try:
         installed_name, item = installed_tool(name)
         target = Path(item["path"])
@@ -907,6 +914,12 @@ def dispatch_tool(name: str, arguments: list[str]) -> int:
             command += " " + shell_join(arguments)
         environment = os.environ.copy()
         environment["OWNBOX_TOOL_DIR"] = str(target)
+        if superuser.owner():
+            # Root-owned files in the checkout would get in the way of its owner's next
+            # update: Python's __pycache__, and the index `git status` rewrites. (`git describe
+            # --dirty` still does; that is harmless, git replaces the file by rename.)
+            environment["PYTHONDONTWRITEBYTECODE"] = "1"
+            environment["GIT_OPTIONAL_LOCKS"] = "0"
         return subprocess.run(
             command, cwd=Path.cwd(), env=environment, shell=True, check=False
         ).returncode

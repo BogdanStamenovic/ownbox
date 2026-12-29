@@ -470,6 +470,22 @@ command got:
 arguments is not started by accident. `ownbox completions --refresh` rebuilds everything, and
 `OWNBOX_NO_COMPLETION=1` turns the feature off.
 
+### Commands under sudo
+
+On Linux, `sudo TOOL` works too. sudo ignores `~/.local/bin`, so every launcher gets a symlink in
+`/usr/local/bin`; Ownbox adds and removes them as tools come and go. With passwordless sudo that
+happens by itself, otherwise once through `ownbox doctor --fix`, which asks for the password. A
+name that already belongs to a system program or to something else in `/usr/local/bin` is left
+alone and reported.
+
+- The tool runs as root **with root's home**, as any program under sudo does. A tool that keeps
+  settings or data in your home starts empty there; `sudo HOME="$HOME" TOOL` uses yours, at the
+  price of root-owned files in it.
+- `sudo ownbox ...` and `sudo TOOL update` act as the person who owns the shelf, so nothing in
+  a checkout ends up owned by root.
+- Root then runs code that your account can change. That matters only where your account is not
+  already an administrator; `OWNBOX_NO_ROOT_COMMANDS=1` turns the links off.
+
 Run `ownbox doctor` if authentication or dependencies are not working.
 
 ## Troubleshooting
@@ -519,6 +535,8 @@ example, an unknown owner or a network failure reaching `api.github.com`). Re-ru
   act on it once per update.
 - **PowerShell completion needs local scripts allowed.** Under the `Restricted` policy that is
   Windows PowerShell's default, Ownbox leaves the profile alone and says what to run.
+- **sudo support is Linux only**, and needs `/usr/local/bin` in sudo's `secure_path` (the default
+  on Arch, Debian and Ubuntu).
 - **Windows PATH changes need a new terminal.** Windows offers no way to update the
   environment of shells that are already open.
 - **Root for system packages.** On Linux, installing a dependency needs root through `sudo` or

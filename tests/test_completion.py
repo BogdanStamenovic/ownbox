@@ -208,9 +208,9 @@ def test_opting_out_does_not_fail_the_self_update(monkeypatch, tmp_path):
 def test_self_update_leaves_the_scripts_to_the_new_version(shelf):
     script = completion.script_path("bash" if sys.platform != "win32" else "powershell")
     script.write_text("written by the new version")
-    store._sync_completion(store.SELF_NAME)
+    store._sync_shells(store.SELF_NAME)
     assert script.read_text() == "written by the new version"
-    store._sync_completion("t")
+    store._sync_shells("t")
     assert script.read_text() != "written by the new version"
 
 

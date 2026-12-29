@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO
 
-from . import deps
+from . import deps, superuser
 from .manifest import Dependency, Manifest, current_platform
 from .settings import _atomic_write, config_home, keep_history
 
@@ -38,6 +38,8 @@ def _run(command, *, timeout: int, check: bool = False, **kwargs):
 
 
 def data_home() -> Path:
+    if owner := superuser.owner():
+        return owner.data_home
     if current_platform() == "windows":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ownbox"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "ownbox"
@@ -465,7 +467,7 @@ def resolve_installation(state: dict[str, dict], name: str) -> tuple[str, dict]:
     return matches[0]
 
 
-def _sync_completion(name: str | None) -> None:
+def _sync_shells(name: str | None) -> None:
     if name == SELF_NAME:
         # This process is still the version being replaced, and would overwrite the shell
         # scripts with its own. Ownbox's update commands rebuild them with the new one.
@@ -474,6 +476,19 @@ def _sync_completion(name: str | None) -> None:
     from . import completion
 
     completion.sync(name)
+    sync_root_links()
+
+
+def sync_root_links(ask: bool = False) -> None:
+    superuser.sync_links(
+        {
+            name: path
+            for tool, item in installations().items()
+            if item.get("launchers")
+            for name, path in installed_launcher_paths(tool, item).items()
+        },
+        ask,
+    )
 
 
 def git_revision(target: Path) -> str | None:
@@ -561,7 +576,7 @@ def install(
         state[tool.name]["skills"] = skills
     state[tool.name]["state"] = "complete"
     commit_installation(tool.name, state[tool.name])
-    _sync_completion(tool.name)
+    _sync_shells(tool.name)
     return target
 
 
@@ -610,7 +625,7 @@ def uninstall(
 
     del state[installed_name]
     commit_installation(installed_name, None)
-    _sync_completion(None)
+    _sync_shells(None)
     return target
 
 
@@ -868,7 +883,7 @@ def update(
     item["revision"] = new_revision
     item["updated_at"] = datetime.now(timezone.utc).isoformat()
     commit_installation(installed_name, item)
-    _sync_completion(installed_name)
+    _sync_shells(installed_name)
     return target
 
 
@@ -947,5 +962,5 @@ def rollback(
     item["revision"] = target_revision
     item["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
     commit_installation(installed_name, item)
-    _sync_completion(installed_name)
+    _sync_shells(installed_name)
     return target, target_revision

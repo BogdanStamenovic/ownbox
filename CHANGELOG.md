@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- Installed commands work under `sudo` and in root shells on Linux. Ownbox links each launcher
+  into `/usr/local/bin` and, as root, uses the shelf of the person who installed it. The tool
+  runs as root; managing the shelf under sudo runs as its owner. `OWNBOX_NO_ROOT_COMMANDS=1`
+  leaves `/usr/local/bin` alone.
+
 ## [0.11.3] - 2026-12-29
 
 ### Fixed
