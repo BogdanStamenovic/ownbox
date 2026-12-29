@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-29
+
+### Fixed
+
+- `ownbox self-update` no longer ends with the old version overwriting the completion
+  scripts the new version just wrote.
+
 ## [0.11.1] - 2026-12-29
 
 ### Fixed

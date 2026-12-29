@@ -466,6 +466,10 @@ def resolve_installation(state: dict[str, dict], name: str) -> tuple[str, dict]:
 
 
 def _sync_completion(name: str | None) -> None:
+    if name == SELF_NAME:
+        # This process is still the version being replaced, and would overwrite the shell
+        # scripts with its own. Ownbox's update commands rebuild them with the new one.
+        return
     # Imported here because completion.py builds on this module.
     from . import completion
 
