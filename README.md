@@ -422,6 +422,7 @@ is present regardless.
 
 - Tools: `$XDG_DATA_HOME/ownbox/tools` (usually `~/.local/share/ownbox/tools`)
 - Launchers: `$OWNBOX_BIN_DIR` (usually `~/.local/bin`)
+- Tab completion: `$XDG_DATA_HOME/ownbox/completions`
 - Skills: `$OWNBOX_SKILLS_DIR` (usually `~/.claude/skills`)
 - Catalog: `$XDG_CACHE_HOME/ownbox/catalog.json`
 - Config: `$XDG_CONFIG_HOME/ownbox/config.yaml`
@@ -435,15 +436,39 @@ On Windows, tools and `.cmd` launchers default to `%LOCALAPPDATA%\ownbox`, the c
 Launchers are only useful if their directory is on `PATH`, so Ownbox puts it there when the
 installer runs, when a tool is installed, and on `ownbox doctor --fix`:
 
-- **Linux and macOS:** if the directory is not already on `PATH`, one marked block is appended
-  to `~/.profile`, plus `~/.bashrc`, `~/.bash_profile` (only if it exists), `~/.zshrc` and
+- **Linux and macOS:** each shell present is started from a clean environment and asked for its
+  `PATH`. Where the directory is missing, one marked block is appended to the file that shell
+  reads: `~/.profile`, `~/.bashrc`, `~/.bash_profile` (only if it exists), `~/.zshrc` and
   `~/.config/fish/conf.d/ownbox.fish` for the shells that are present. The block checks before
   adding, so sourcing it twice does not duplicate the entry, and a file that already has it is
-  never touched again. If `PATH` already contains the directory, no file is changed.
+  never touched again. Shells whose own configuration already provides it are left alone.
 - **Windows:** the directory is appended to the user `Path` in the registry, and running
   programs are told the environment changed. New terminals see it; the current one does not.
 
-`OWNBOX_NO_MODIFY_PATH=1` turns all of this off.
+`OWNBOX_NO_MODIFY_PATH=1` turns all of this off, including the startup-file line for tab
+completion below.
+
+### Tab completion
+
+`ownbox` and every installed command complete in bash, zsh, fish and PowerShell: subcommands,
+flags, allowed values, and (except in bash) a description of each. The tools do not have to do
+anything. New terminals have it after the first install; a tool added later completes in
+terminals opened after that.
+
+When a tool is installed, updated or rolled back, Ownbox works out what it accepts and caches
+that, so pressing Tab never runs the tool. `ownbox completions` shows which of these each
+command got:
+
+| Source | How | Quality |
+| --- | --- | --- |
+| `argparse` | runs `TOOL --help` with a module injected that writes the real parser tree and exits | exact, at every level |
+| `help` | reads the text `--help` prints | commands and flags the text mentions |
+| `script` | reads a shell or Node script's header comment and `case` labels without running it | command names, some flags |
+| `none` | nothing usable found | file names and the launcher's own actions |
+
+`--help` is only run when the program shows signs of handling it, so a script that ignores its
+arguments is not started by accident. `ownbox completions --refresh` rebuilds everything, and
+`OWNBOX_NO_COMPLETION=1` turns the feature off.
 
 Run `ownbox doctor` if authentication or dependencies are not working.
 
@@ -488,6 +513,12 @@ example, an unknown owner or a network failure reaching `api.github.com`). Re-ru
   executable is on `PATH`, whatever its version.
 - **No uninstalling of dependencies.** `ownbox uninstall` never removes system packages, since
   other software may rely on them.
+- **Completion is as good as its source.** Values only the tool knows at run time (task IDs, host
+  names) are not completed; file names are offered instead. Click and Typer tools go through
+  their help text, so only the first level completes. A tool that treats `--help` as data will
+  act on it once per update.
+- **PowerShell completion needs local scripts allowed.** Under the `Restricted` policy that is
+  Windows PowerShell's default, Ownbox leaves the profile alone and says what to run.
 - **Windows PATH changes need a new terminal.** Windows offers no way to update the
   environment of shells that are already open.
 - **Root for system packages.** On Linux, installing a dependency needs root through `sudo` or

@@ -465,6 +465,13 @@ def resolve_installation(state: dict[str, dict], name: str) -> tuple[str, dict]:
     return matches[0]
 
 
+def _sync_completion(name: str | None) -> None:
+    # Imported here because completion.py builds on this module.
+    from . import completion
+
+    completion.sync(name)
+
+
 def git_revision(target: Path) -> str | None:
     try:
         result = _run(
@@ -550,6 +557,7 @@ def install(
         state[tool.name]["skills"] = skills
     state[tool.name]["state"] = "complete"
     commit_installation(tool.name, state[tool.name])
+    _sync_completion(tool.name)
     return target
 
 
@@ -598,6 +606,7 @@ def uninstall(
 
     del state[installed_name]
     commit_installation(installed_name, None)
+    _sync_completion(None)
     return target
 
 
@@ -855,6 +864,7 @@ def update(
     item["revision"] = new_revision
     item["updated_at"] = datetime.now(timezone.utc).isoformat()
     commit_installation(installed_name, item)
+    _sync_completion(installed_name)
     return target
 
 
@@ -933,4 +943,5 @@ def rollback(
     item["revision"] = target_revision
     item["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
     commit_installation(installed_name, item)
+    _sync_completion(installed_name)
     return target, target_revision

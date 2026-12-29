@@ -97,10 +97,19 @@ DEPENDENCIES
   alone (uv.lock) is a "maybe": it shows what the developer uses, not what
   install runs, so it is never written.
 
+TAB COMPLETION
+  Free, in bash, zsh, fish and PowerShell; there is nothing to declare. After
+  setup, update and rollback Ownbox runs `TOOL --help` and caches what it learns:
+  with argparse the exact parser tree, otherwise whatever the help text shows.
+  So `--help` must print help and exit, without side effects.
+  ownbox completions NAME             where a tool's completion came from
+  ownbox completions NAME --refresh   rebuild it after a local change
+
 CHECKLIST FOR A NEW TOOL
   [ ] ownbox.yaml with setup, update and remove
   [ ] ownbox detect --write; review what it added
   [ ] update keeps data and is safe to rerun on newer data
+  [ ] --help works at once; `ownbox completions NAME` does not say "none"
   [ ] every prompt in a lifecycle command is guarded by a TTY check
   [ ] fresh `ownbox install` works, and `ownbox update --force` on a
       populated install keeps its data

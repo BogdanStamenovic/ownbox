@@ -3,7 +3,10 @@
 POSIX shells read PATH from startup files, so Ownbox appends one marked block to
 each startup file of a shell that is present. The block is guarded so sourcing
 it twice does not duplicate the entry, and it is written once: an existing
-marker means the file is left alone. Windows keeps PATH in the registry, so the
+marker means the file is left alone. Whether a shell needs it is found by starting
+that shell from a clean environment: this process having the directory on PATH says
+nothing about the next terminal (it may come from a parent, a one-off export or an
+agent's own setup). Windows keeps PATH in the registry, so the
 user PATH is extended there and the change is broadcast to running programs.
 OWNBOX_NO_MODIFY_PATH=1 turns all of this off.
 """
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,8 +24,15 @@ from .manifest import current_platform
 MARKER = "# added by ownbox: launcher directory on PATH"
 
 
+CLEAN_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def flag(variable: str) -> bool:
+    return os.environ.get(variable, "").strip() not in {"", "0", "false", "no"}
+
+
 def disabled() -> bool:
-    return os.environ.get("OWNBOX_NO_MODIFY_PATH", "").strip() not in {"", "0", "false", "no"}
+    return flag("OWNBOX_NO_MODIFY_PATH")
 
 
 def on_current_path(directory: Path) -> bool:
@@ -33,45 +44,94 @@ def on_current_path(directory: Path) -> bool:
     )
 
 
-def _posix_targets(home: Path) -> list[tuple[Path, str]]:
-    """Startup files to touch, each with the snippet syntax it needs."""
-    targets: list[tuple[Path, str]] = [(home / ".profile", "sh")]
+def interactive_files(home: Path) -> list[tuple[str, Path]]:
+    """(shell, startup file) for each interactive shell present."""
+    targets: list[tuple[str, Path]] = []
     if (home / ".bashrc").exists() or shutil.which("bash"):
-        targets.append((home / ".bashrc", "sh"))
-    # macOS login shells read .bash_profile instead of .profile when it exists.
+        targets.append(("bash", home / ".bashrc"))
+    # macOS terminals start login shells, which read .bash_profile and not .bashrc.
     if (home / ".bash_profile").exists():
-        targets.append((home / ".bash_profile", "sh"))
+        targets.append(("bash", home / ".bash_profile"))
     zdotdir = Path(os.environ.get("ZDOTDIR", home))
     if (zdotdir / ".zshrc").exists() or shutil.which("zsh"):
-        targets.append((zdotdir / ".zshrc", "sh"))
+        targets.append(("zsh", zdotdir / ".zshrc"))
     if shutil.which("fish") or (home / ".config/fish").is_dir():
-        targets.append((home / ".config/fish/conf.d/ownbox.fish", "fish"))
+        targets.append(("fish", home / ".config/fish/conf.d/ownbox.fish"))
     return targets
 
 
-def _snippet(directory: Path, syntax: str, home: Path) -> str:
+def home_relative(path: Path, home: Path) -> str:
     try:
-        shown = "$HOME/" + directory.relative_to(home).as_posix()
+        return "$HOME/" + path.relative_to(home).as_posix()
     except ValueError:
-        shown = str(directory)
-    if syntax == "fish":
-        return f"{MARKER}\nfish_add_path -g {shown}\n"
+        return str(path)
+
+
+def append_block(path: Path, marker: str, block: str) -> bool:
+    """Append `block` to a startup file unless it already carries `marker`."""
+    existing = path.read_text(encoding="utf-8", errors="ignore") if path.exists() else ""
+    if marker in existing:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        if existing and not existing.endswith("\n"):
+            handle.write("\n")
+        handle.write(block)
+    return True
+
+
+def _snippet(directory: Path, shell: str, home: Path) -> str:
+    shown = home_relative(directory, home)
+    if shell == "fish":
+        return f'{MARKER}\nfish_add_path -g "{shown}"\n'
     return (
         f'\n{MARKER}\ncase ":$PATH:" in *":{shown}:"*) ;; *) export PATH="{shown}:$PATH" ;; esac\n'
     )
 
 
+def fresh_shell_has(directory: Path, shell: str, file: Path, home: Path) -> bool:
+    """Start the shell that reads `file` as a new terminal would, and look at its PATH.
+
+    False when it cannot tell (the shell is absent, or its startup hangs): the block is
+    guarded, so adding it needlessly costs nothing and missing it costs the command.
+    """
+    login = file.name in {".profile", ".bash_profile"}
+    environment = {
+        key: os.environ[key] for key in ("USER", "LOGNAME", "LANG", "ZDOTDIR") if key in os.environ
+    }
+    environment.update(HOME=str(home), PATH=CLEAN_PATH, TERM="dumb")
+    executable = shutil.which(shell)
+    if not executable:
+        return False
+    try:
+        output = subprocess.run(
+            # `env` prints PATH colon-separated in every shell, fish included.
+            [executable, "-lc" if login else "-ic", "env"],
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+            start_new_session=True,  # an interactive shell must not grab our terminal
+        ).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    paths = [line[5:] for line in output.splitlines() if line.startswith("PATH=")]
+    wanted = os.path.normpath(str(directory))
+    return any(os.path.normpath(entry) == wanted for entry in ":".join(paths).split(":") if entry)
+
+
 def ensure_posix(directory: Path, home: Path | None = None) -> list[Path]:
     home = home or Path.home()
     changed: list[Path] = []
-    for path, syntax in _posix_targets(home):
-        existing = path.read_text(encoding="utf-8", errors="ignore") if path.exists() else ""
-        if MARKER in existing:
+    for shell, path in [("sh", home / ".profile"), *interactive_files(home)]:
+        if path.exists() and MARKER in path.read_text(encoding="utf-8", errors="ignore"):
             continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(_snippet(directory, syntax, home))
-        changed.append(path)
+        if fresh_shell_has(directory, shell, path, home):
+            continue
+        if append_block(path, MARKER, _snippet(directory, shell, home)):
+            changed.append(path)
     return changed
 
 
@@ -109,10 +169,8 @@ def ensure(directory: Path) -> str | None:
     """Put `directory` on PATH for future shells and this process; describe what changed."""
     if disabled():
         return None
-    if current_platform() != "windows" and on_current_path(directory):
-        # Already configured by the user's own dotfiles; never touch them then.
-        return None
-    if not on_current_path(directory):
+    here = on_current_path(directory)
+    if not here:
         os.environ["PATH"] = os.pathsep.join([str(directory), os.environ.get("PATH", "")])
     if current_platform() == "windows":
         if ensure_windows(directory):
@@ -121,5 +179,6 @@ def ensure(directory: Path) -> str | None:
     changed = ensure_posix(directory)
     if changed:
         files = ", ".join(str(path) for path in changed)
-        return f"added {directory} to PATH in {files}; open a new shell (or source it)"
+        reload = "" if here else "; open a new terminal, or run: exec $SHELL"
+        return f"added {directory} to PATH in {files}{reload}"
     return None

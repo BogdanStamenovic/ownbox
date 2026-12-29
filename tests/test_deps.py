@@ -295,7 +295,7 @@ def test_posix_path_block_is_written_once_per_startup_file(tmp_path, monkeypatch
     assert zshrc.startswith("existing\n") and zshrc.count(pathenv.MARKER) == 1
     assert '"$HOME/.local/bin:$PATH"' in zshrc
     fish = (tmp_path / ".config/fish/conf.d/ownbox.fish").read_text()
-    assert "fish_add_path -g $HOME/.local/bin" in fish
+    assert 'fish_add_path -g "$HOME/.local/bin"' in fish
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX sh")
@@ -314,14 +314,26 @@ def test_posix_path_block_actually_works_in_sh(tmp_path, monkeypatch):
     assert out.split(":").count(str(target)) == 1
 
 
-def test_ensure_leaves_dotfiles_alone_when_already_on_path(tmp_path, monkeypatch):
-    monkeypatch.setattr("ownbox.pathenv.current_platform", lambda: "linux")
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX shells")
+def test_ensure_asks_a_fresh_shell_not_this_process(tmp_path, monkeypatch):
     monkeypatch.delenv("OWNBOX_NO_MODIFY_PATH", raising=False)
-    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}/usr/bin")
-    monkeypatch.setattr(
-        "ownbox.pathenv.ensure_posix", lambda directory: pytest.fail("touched dotfiles")
-    )
-    assert pathenv.ensure(tmp_path / "bin") is None
+    monkeypatch.delenv("ZDOTDIR", raising=False)
+    monkeypatch.setattr("ownbox.pathenv.Path.home", lambda: tmp_path)
+    directory = tmp_path / "bin"
+    # On PATH here, as when run from an agent or after a one-off export.
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
+    assert str(tmp_path / ".profile") in (pathenv.ensure(directory) or "")
+    # Now every startup file provides it, so nothing is left to do.
+    assert pathenv.ensure(directory) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX shells")
+def test_ensure_leaves_dotfiles_that_already_provide_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("ownbox.pathenv.interactive_files", lambda home: [])
+    line = 'export PATH="$HOME/bin:$PATH"\n'
+    (tmp_path / ".profile").write_text(line)
+    assert pathenv.ensure_posix(tmp_path / "bin", home=tmp_path) == []
+    assert (tmp_path / ".profile").read_text() == line
 
 
 def test_ensure_honours_opt_out(tmp_path, monkeypatch):

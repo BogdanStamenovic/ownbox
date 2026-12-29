@@ -79,6 +79,17 @@ jobs:
           env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v ownbox && ownbox --version'
           env -i HOME="$HOME" PATH=/usr/bin:/bin bash -ic 'command -v ownbox'
           if command -v zsh >/dev/null; then env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -ic 'command -v ownbox'; fi
+      - name: Fresh shells complete ownbox
+        run: |
+          cat > /tmp/tab.sh <<'EOF'
+          COMP_LINE="ownbox comp"; COMP_POINT=${#COMP_LINE}; _ownbox_complete
+          test "${COMPREPLY[*]}" = completions
+          EOF
+          env -i HOME="$HOME" PATH=/usr/bin:/bin bash -ic '. /tmp/tab.sh'
+          if command -v zsh >/dev/null; then
+            env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -ic 'test "$_comps[ownbox]" = _ownbox_complete'
+          fi
+          "$HOME/.local/bin/ownbox" completions | grep 'ownbox .*argparse'
       - name: Doctor, list, deps
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -133,6 +144,17 @@ jobs:
           ownbox deps ci/deps-fixture.yaml
           ownbox deps ci/deps-fixture.yaml --install --yes
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Tab completion works from a new PowerShell
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          ownbox completions
+          $ask = '(TabExpansion2 "ownbox comp" 11).CompletionMatches.CompletionText -join ","; (TabExpansion2 "ownbox " 7).CompletionMatches.Count'
+          foreach ($shell in 'powershell', 'pwsh') {
+            $policy = & $shell -NoProfile -Command Get-ExecutionPolicy
+            $got = & $shell -Command $ask
+            Write-Host "$shell ($policy): $got"
+            if ($got[0] -ne 'completions' -or [int]$got[1] -lt 10) { throw "$shell did not complete: $got" }
+          }
       - name: Rerun is an in-place upgrade, then self-update
         run: |
           Get-Content -Raw install.ps1 | Invoke-Expression

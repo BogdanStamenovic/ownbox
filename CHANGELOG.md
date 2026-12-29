@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- Tab completion for `ownbox` and for every installed command, in bash, zsh, fish and
+  PowerShell: subcommands, flags, choices and descriptions. Tools need no changes. Ownbox
+  reads each tool's argparse tree at install and update, or its help text or script when it
+  does not use argparse, and hooks completion into the shells' startup files.
+- `ownbox completions [NAME...]` shows where each command's completion comes from;
+  `--refresh` rebuilds it. `OWNBOX_NO_COMPLETION=1` turns completion off.
+- `ownbox doctor --fix` also sets up tab completion.
+
+### Changed
+
+- PATH setup asks each shell, started from a clean environment, whether it finds the launcher
+  directory. It used to look at the running process, so installing from a session that
+  happened to have the directory left new terminals without it.
+
 ## [0.10.0] - 2026-12-17
 
 ### Added

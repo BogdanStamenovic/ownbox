@@ -17,6 +17,7 @@
 #   OWNBOX_SOURCE          git URL or local path to clone instead of github.com/$OWNBOX_REPO
 #   OWNBOX_BIN_DIR         launcher directory (default ~/.local/bin)
 #   OWNBOX_NO_MODIFY_PATH  set to 1 to leave shell startup files alone
+#   OWNBOX_NO_COMPLETION   set to 1 to skip tab completion
 #   OWNBOX_NO_GH           set to 1 to skip installing the GitHub CLI
 
 set -eu
@@ -33,7 +34,7 @@ for arg in "$@"; do
     case $arg in
         --dry-run | -n) DRY_RUN=1 ;;
         -h | --help)
-            sed -n '2,23p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
+            sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -280,7 +281,7 @@ fi
 
 cat <<EOF
 
-Ownbox is installed. Next steps:
+Ownbox is installed. Open a new terminal (or run: exec \$SHELL), then:
   gh auth login          # once, for private repositories and higher API limits
   ownbox sync            # read your repositories
   ownbox search          # see what you can install

@@ -11,7 +11,8 @@ from pathlib import Path
 
 import yaml
 
-from . import __version__, deps, detect, pathenv
+from . import __version__, completion, deps, detect, pathenv
+from .complete import load_spec
 from .github import GitHubClient, GitHubError
 from .help import TOPICS
 from .manifest import Manifest, ManifestError, current_platform
@@ -59,6 +60,7 @@ TOP_LEVEL_COMMANDS = {
     "self-update",
     "detect",
     "push",
+    "completions",
     "help",
 }
 
@@ -310,7 +312,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     doctor = sub.add_parser("doctor", help="check local dependencies and GitHub login")
     doctor.add_argument(
-        "--fix", action="store_true", help="put the launcher directory on PATH if it is not"
+        "--fix",
+        action="store_true",
+        help="put the launcher directory on PATH and set up tab completion if they are not",
+    )
+
+    completions_cmd = sub.add_parser(
+        "completions", help="show (or rebuild) tab completion for installed commands"
+    )
+    completions_cmd.add_argument("names", nargs="*", metavar="name", help="only these tools")
+    completions_cmd.add_argument(
+        "--refresh",
+        action="store_true",
+        help="reread what each tool accepts and hook completion (and PATH) into your shells",
     )
 
     deps_cmd = sub.add_parser(
@@ -453,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
             for name, dest in skill_dest_paths(tool).items():
                 print(f"Skill: {name} -> {dest}")
             if tool.entry_commands():
-                report_path_change()
+                report_shell_changes()
         elif args.command in {"uninstall", "remove"}:
             target = uninstall(
                 args.name,
@@ -572,6 +586,8 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 approve=lambda commands: confirm_commands("push", "update", commands, args.yes),
             )
+        elif args.command == "completions":
+            return completions_command(args.names, args.refresh)
         elif args.command == "update-all":
             return run_update_all(args.yes)
         elif args.command == "rollback":
@@ -627,11 +643,13 @@ def main(argv: list[str] | None = None) -> int:
             manager = deps.detect_manager()
             print(f"package manager: {manager.name if manager else 'none found'}")
             if args.fix:
-                report_path_change()
+                completions_command([], refresh=True)
             on_path = pathenv.on_current_path(bin_home())
             print(f"command directory: {bin_home()} ({'on PATH' if on_path else 'not on PATH'})")
             if not on_path and not args.fix:
                 print("  run 'ownbox doctor --fix' to add it")
+            known = sum(completion.spec_path(name).exists() for name in completion.launchers())
+            print(f"tab completion: {known} of {len(completion.launchers())} installed commands")
             try:
                 user = GitHubClient().current_user()
                 print(f"GitHub login: {user}")
@@ -725,6 +743,32 @@ def add_optional_flags(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def report_shell_changes() -> None:
+    """Make sure new shells find the launchers and complete them; say what changed."""
+    report_path_change()
+    try:
+        changed = completion.ensure_hooks()
+    except OSError as exc:
+        print(f"Could not set up tab completion ({exc}).", file=sys.stderr)
+        return
+    if changed:
+        files = ", ".join(str(path) for path in changed)
+        print(f"Added tab completion to {files}; new terminals have it.")
+
+
+def completions_command(names: list[str], refresh: bool) -> int:
+    tools = [resolve_installation(installations(), name)[0] for name in names] or None
+    if refresh:
+        if completion.disabled():
+            raise RuntimeError("OWNBOX_NO_COMPLETION is set")
+        completion.refresh(tools)
+        report_shell_changes()
+    for name, (tool, _) in completion.launchers().items():
+        if tools is None or tool in tools:
+            print(f"{name:<24} {(load_spec(name) or {}).get('source', 'not built')}")
+    return 0
+
+
 def report_path_change() -> None:
     try:
         message = pathenv.ensure(bin_home())
@@ -748,7 +792,9 @@ def adopt_self_command(arguments: list[str]) -> int:
         print(f"error: {error_message(exc)}", file=sys.stderr)
         return 1
     print(f"Ownbox launcher: {launcher}")
-    report_path_change()
+    # Covers tools installed before Ownbox had completion, not only Ownbox itself.
+    completion.sync_all()
+    report_shell_changes()
     return 0
 
 
