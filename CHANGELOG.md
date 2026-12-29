@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-29
+
+### Fixed
+
+- zsh printed "command not found: complete" at startup when a dotfile syncer had copied the
+  bash completion line into `.zshrc`. Scripts and startup lines now ignore the wrong shell.
+
 ## [0.11.2] - 2026-12-29
 
 ### Fixed

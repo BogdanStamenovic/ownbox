@@ -381,7 +381,8 @@ def build_spec(name: str, command: str, checkout: Path) -> dict[str, Any]:
 
 BASH = """\
 {header}
-case $- in *i*)
+# Dotfile syncers copy lines between .bashrc and .zshrc, so another shell may read this.
+if [ -n "${{BASH_VERSION-}}" ]; then case $- in *i*)
     _ownbox_complete() {{
         local line
         COMPREPLY=()
@@ -392,7 +393,7 @@ case $- in *i*)
     # No output means "file names": -o default does that, in macOS's bash 3.2 too.
     complete -o bashdefault -o default -F _ownbox_complete {names}
     ;;
-esac
+esac; fi
 """
 
 ZSH = """\
@@ -567,7 +568,10 @@ def _hook(shell: str, home: Path) -> str:
     path = pathenv.home_relative(script_path(shell), home)
     if shell == "fish":
         return f'{MARKER}\nif status is-interactive; and test -r "{path}"\n    source "{path}"\nend\n'
-    return f'\n{MARKER}\nif [ -r "{path}" ]; then . "{path}"; fi\n'
+    # The version check keeps the line harmless when a dotfile syncer copies it into the
+    # other shell's startup file.
+    version = {"bash": "BASH_VERSION", "zsh": "ZSH_VERSION"}[shell]
+    return f'\n{MARKER}\nif [ -n "${{{version}-}}" ] && [ -r "{path}" ]; then . "{path}"; fi\n'
 
 
 def _powershell_profiles() -> list[Path]:
@@ -606,14 +610,16 @@ def ensure_hooks(home: Path | None = None) -> list[Path]:
     if disabled() or pathenv.disabled():
         return []
     home = home or Path.home()
-    blocks: list[tuple[Path, str]] = []
+    # (file, what proves it is hooked, block). The proof is the script's own name: the
+    # marker alone may have been copied here together with another shell's line.
+    blocks: list[tuple[Path, str, str]] = []
     if current_platform() == "windows":
         script = str(script_path("powershell")).replace("'", "''")
         block = f"\n{MARKER}\nif (Test-Path '{script}') {{ . '{script}' }}\n"
-        blocks = [(path, block) for path in _powershell_profiles()]
+        blocks = [(path, script_path("powershell").name, block) for path in _powershell_profiles()]
     else:
         for shell, path in pathenv.interactive_files(home):
             if shell == "fish":
                 path = path.with_name("ownbox-completion.fish")
-            blocks.append((path, _hook(shell, home)))
-    return [path for path, block in blocks if pathenv.append_block(path, MARKER, block)]
+            blocks.append((path, script_path(shell).name, _hook(shell, home)))
+    return [path for path, proof, block in blocks if pathenv.append_block(path, proof, block)]

@@ -247,6 +247,31 @@ def test_generated_scripts_parse(shelf, shell):
 
 
 @posix_only
+def test_lines_copied_between_bashrc_and_zshrc_are_harmless(shelf, monkeypatch):
+    """profiler mirrors .bashrc into .zshrc, which printed "command not found: complete"."""
+    if not (shutil.which("bash") and shutil.which("zsh")):
+        pytest.skip("needs bash and zsh")
+    monkeypatch.delenv("OWNBOX_NO_MODIFY_PATH", raising=False)
+    monkeypatch.delenv("ZDOTDIR", raising=False)
+    home = shelf / "home"
+    home.mkdir()
+    (home / ".zshrc").write_text(completion._hook("bash", home))
+    changed = completion.ensure_hooks(home)
+    assert home / ".zshrc" in changed  # the foreign line does not count as hooked
+    both = (home / ".bashrc").read_text() + (home / ".zshrc").read_text()
+    sourced = f". '{completion.script_path('bash')}'\n"
+    for shell, extra in (("bash", ""), ("zsh", sourced)):
+        (home / f".{shell}rc").write_text(both + extra)
+        result = subprocess.run(
+            [shell, "-ic", "exit 0"],
+            env={"HOME": str(home), "PATH": os.environ["PATH"], "TERM": "dumb"},
+            capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )  # fmt: skip
+        assert "ownbox" not in result.stderr
+
+
+@posix_only
 def test_zsh_wins_names_back_from_a_plugin_loaded_later(shelf):
     if not shutil.which("zsh"):
         pytest.skip("zsh not installed")
