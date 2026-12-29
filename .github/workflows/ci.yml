@@ -148,7 +148,8 @@ jobs:
         run: |
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
           ownbox completions
-          $ask = '(TabExpansion2 "ownbox comp" 11).CompletionMatches.CompletionText -join ","; (TabExpansion2 "ownbox " 7).CompletionMatches.Count'
+          # Single quotes only: Windows PowerShell drops double quotes from native arguments.
+          $ask = "(TabExpansion2 'ownbox comp' 11).CompletionMatches.CompletionText -join ','; (TabExpansion2 'ownbox ' 7).CompletionMatches.Count"
           foreach ($shell in 'powershell', 'pwsh') {
             $policy = & $shell -NoProfile -Command Get-ExecutionPolicy
             $got = & $shell -Command $ask
