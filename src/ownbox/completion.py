@@ -419,7 +419,12 @@ if [[ -o interactive ]]; then
         fi
         return ret
     }}
-    compdef _ownbox_complete {names}
+    _ownbox_register() {{ compdef _ownbox_complete {names} }}
+    _ownbox_register
+    # Plugins loaded lazily after this file (carapace, say) claim names such as `show`
+    # for unrelated programs; what is installed here wins them back.
+    autoload -Uz add-zsh-hook && add-zsh-hook precmd _ownbox_register
+    (( $+functions[zsh-defer] )) && zsh-defer _ownbox_register
 fi
 """
 

@@ -238,6 +238,24 @@ def test_generated_scripts_parse(shelf, shell):
 
 
 @posix_only
+def test_zsh_wins_names_back_from_a_plugin_loaded_later(shelf):
+    if not shutil.which("zsh"):
+        pytest.skip("zsh not installed")
+    script = (
+        "autoload -Uz compinit; compinit -D -u\n"
+        f". '{completion.script_path('zsh')}'\n"
+        "compdef _other t; for hook in $precmd_functions; do $hook; done\n"
+        "print -r -- $_comps[t]\n"
+    )
+    out = subprocess.run(
+        ["zsh", "-f", "-i", "-c", script],
+        capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    ).stdout  # fmt: skip
+    assert out.split() == ["_ownbox_complete"]
+
+
+@posix_only
 def test_bash_completes_through_the_generated_script(shelf):
     if not shutil.which("bash"):
         pytest.skip("bash not installed")

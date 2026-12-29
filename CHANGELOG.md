@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-29
+
+### Fixed
+
+- zsh: a completion plugin loaded lazily after Ownbox (carapace) no longer takes over
+  installed commands that share a name with an unrelated program, such as `show`.
+
 ## [0.11.0] - 2026-12-29
 
 ### Added
