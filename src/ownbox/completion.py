@@ -420,7 +420,23 @@ if [[ -o interactive ]]; then
         fi
         return ret
     }}
-    _ownbox_register() {{ compdef _ownbox_complete {names} }}
+    # zsh's own _sudo completes `sudo TOOL ...` through us. A plugin that took sudo over
+    # does not know these commands, so it keeps sudo except when one of them follows.
+    _ownbox_sudo() {{
+        local word
+        for word in $words[2,CURRENT-1]; do
+            [[ ${{_comps[$word]-}} == _ownbox_complete ]] && {{ _sudo "$@"; return }}
+        done
+        $_ownbox_sudo_next "$@"
+    }}
+    _ownbox_register() {{
+        compdef _ownbox_complete {names}
+        if [[ ${{_comps[sudo]:-_sudo}} != (_sudo|_ownbox_sudo) ]]; then
+            typeset -g _ownbox_sudo_next=$_comps[sudo]
+            autoload -Uz _sudo
+            compdef _ownbox_sudo sudo
+        fi
+    }}
     _ownbox_register
     # Plugins loaded lazily after this file (carapace, say) claim names such as `show`
     # for unrelated programs; what is installed here wins them back.

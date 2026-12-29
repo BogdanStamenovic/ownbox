@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-29
+
+### Fixed
+
+- zsh: `sudo TOOL` completes installed commands even when a plugin (carapace) completes `sudo`.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added
