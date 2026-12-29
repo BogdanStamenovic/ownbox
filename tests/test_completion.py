@@ -195,6 +195,16 @@ def test_removing_a_tool_removes_its_completion(shelf):
     assert not complete.spec_path("t").exists()
 
 
+def test_opting_out_does_not_fail_the_self_update(monkeypatch, tmp_path):
+    from ownbox import cli
+
+    monkeypatch.setattr(store, "data_home", lambda: tmp_path)
+    monkeypatch.setattr(completion, "data_home", lambda: tmp_path)
+    monkeypatch.setenv("OWNBOX_NO_MODIFY_PATH", "1")
+    assert cli.main(["completions", "--refresh"]) == 0  # conftest sets OWNBOX_NO_COMPLETION
+    assert not (tmp_path / "completions").exists()
+
+
 def test_a_broken_probe_never_fails_an_install(shelf, monkeypatch, capsys):
     def boom(*_):
         raise IndexError("bug")

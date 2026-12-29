@@ -643,7 +643,7 @@ def main(argv: list[str] | None = None) -> int:
             manager = deps.detect_manager()
             print(f"package manager: {manager.name if manager else 'none found'}")
             if args.fix:
-                completions_command([], refresh=True)
+                refresh_shells()
             on_path = pathenv.on_current_path(bin_home())
             print(f"command directory: {bin_home()} ({'on PATH' if on_path else 'not on PATH'})")
             if not on_path and not args.fix:
@@ -756,13 +756,19 @@ def report_shell_changes() -> None:
         print(f"Added tab completion to {files}; new terminals have it.")
 
 
+def refresh_shells(tools: list[str] | None = None) -> None:
+    # Part of Ownbox's own update, so opting out must not turn it into a failure.
+    if completion.disabled():
+        print("OWNBOX_NO_COMPLETION is set; tab completion left alone.", file=sys.stderr)
+    else:
+        completion.refresh(tools)
+    report_shell_changes()
+
+
 def completions_command(names: list[str], refresh: bool) -> int:
     tools = [resolve_installation(installations(), name)[0] for name in names] or None
     if refresh:
-        if completion.disabled():
-            raise RuntimeError("OWNBOX_NO_COMPLETION is set")
-        completion.refresh(tools)
-        report_shell_changes()
+        refresh_shells(tools)
     for name, (tool, _) in completion.launchers().items():
         if tools is None or tool in tools:
             print(f"{name:<24} {(load_spec(name) or {}).get('source', 'not built')}")
